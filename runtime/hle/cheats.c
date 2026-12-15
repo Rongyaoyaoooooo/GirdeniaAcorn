@@ -5,8 +5,8 @@
 // Where the game keeps them (v1.0.0; found with runtime/hle/memscan.c: the lives' value through two deaths, the
 // timer's through its count-down, then the statics pointing at them). Two of the game's managers, each kept by a static
 // of main's:
-//   - main + 0xc99de8: the players' manager (its class's vtable at 0xdf96b0), each player's lives at +0x28 + 4 * player
-//     (the first player's alone in a game of one; up to 99, as the HUD shows them);
+//   - main + 0xc99de8: the players' manager (its class's vtable at 0xdf96b0), the first player's lives at +0x28 (up to
+//     99, as the HUD shows them);
 //   - main + 0xc99de0: the course timer (vtable 0xdf96a0): the time left at +0x14 in 1/4096 units (the HUD shows it
 //     rounded up), the course's time at the start at +0x18 (400 for most).
 #include <stdatomic.h>
@@ -45,15 +45,15 @@ static void cheat_used(const char *what) {
     if (said++ < 20) LOG("[cheat] %s\n", what);
 }
 
-// ---- Infinite lives: each player playing (lives above 0) has 99
+// ---- Infinite lives: the first player's lives stay at 99. Only that word: the three after it aren't lives the game
+// takes at any value (a save with 8 7 3 0 there, all four at 99 crashed the world map's loading, on a call through a
+// null function pointer at main 0x3b1b84, 2026-12-15)
 static void lives_frame(void) {
     if (!g_settings.cheat_inf_lives) return;
     uint32_t pm = object_at(PLAYERS_PTR, PLAYERS_VT);
     if (!pm) return;
-    for (int p = 0; p < 4; p++) {
-        volatile uint32_t *l = g32(pm + 0x28 + 4 * p);
-        if (*l > 0 && *l < MAX_LIVES) *l = MAX_LIVES, cheat_used("lives set to 99");
-    }
+    volatile uint32_t *l = g32(pm + 0x28);
+    if (*l > 0 && *l < MAX_LIVES) *l = MAX_LIVES, cheat_used("lives set to 99");
 }
 
 // ---- The course timer stands still: it keeps the time it had when the cheat came on (or the course began); a new
@@ -81,6 +81,13 @@ static void scene_log(void) {
         LOG("[scene] frame %llu: timer global %x object %x (time %u), lives %u\n", (unsigned long long)renderer_present_count(),
             raw, tm, tm ? *g32(tm + 0x14) >> 12 : 0, lives);
     last_tm = tm, last_raw = raw, last_lives = lives;
+    static uint32_t last_w[16];
+    if (pm && memcmp(last_w, (const void *)g32(pm + 0x20), sizeof last_w)) {
+        memcpy(last_w, (const void *)g32(pm + 0x20), sizeof last_w);
+        LOG("[scene] frame %llu: players +20: %x %x %x %x | %x %x %x %x | %x %x %x %x | %x %x %x %x\n",
+            (unsigned long long)renderer_present_count(), last_w[0], last_w[1], last_w[2], last_w[3], last_w[4], last_w[5],
+            last_w[6], last_w[7], last_w[8], last_w[9], last_w[10], last_w[11], last_w[12], last_w[13], last_w[14], last_w[15]);
+    }
 }
 
 void cheats_frame(void) {

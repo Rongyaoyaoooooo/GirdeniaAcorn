@@ -12,9 +12,9 @@
 // romfs/: game files - each served in place of the game's own file of that path, or added to the game's RomFS when
 // it has none (services/fs.c rom_index, as the game opens its RomFS). cheats/: Atmosphere cheat files
 // (runtime/hle/cheatvm.c). exefs/: code patches (.ips / .pchtxt) for v1.0.1: the game's code is compiled ahead of
-// time, so they can't be applied as such - but a mod whose patches are all ones Liftoff has built in (Fl4sh's
+// time, so they can't be applied as such - but a mod whose patches are all ones Reluxe has built in (Fl4sh's
 // mods: runtime/hle/game.c rt_known_patch) turns those on (rt_mod), so a mod folder brought over from an emulator
-// works as it did there. Other patches are logged and not used (the resolution and aspect ratio ones: Liftoff
+// works as it did there. Other patches are logged and not used (the resolution and aspect ratio ones: Reluxe
 // renders at any resolution and shape itself).
 // The order decides when two mods have the same file: the higher one's is used. Order and switches are kept by
 // folder name in the settings (mods_order, mods_disabled); a new folder goes on, below the named ones. Changes are
@@ -148,7 +148,7 @@ static uint32_t code_patches(const ModInfo *m, bool log) {
     if (d) closedir(d);
     if (log && words)
         LOG("[mods] %s: %d code patch words for v1.0.1, %s\n", m->name, words,
-            unknown ? "some not built into Liftoff - its code changes aren't used" : "all built in - on with it");
+            unknown ? "some not built into Reluxe - its code changes aren't used" : "all built in - on with it");
     return unknown ? 0 : mask;
 }
 static pthread_mutex_t g_lock = PTHREAD_MUTEX_INITIALIZER;

@@ -1,8 +1,8 @@
 #!/bin/bash
-# tools/android/apk.sh: build/android/Liftoff-<version>-android.apk - the runtime (make PLATFORM=android) with its
+# tools/android/apk.sh: build/android/Reluxe-<version>-android.apk - the runtime (make PLATFORM=android) with its
 # libraries (tools/android/build_deps.sh) and SDL's Java activity, packaged by Gradle (android/, which Android Studio
 # opens too). No game code inside: like the PC builds, the game code library is built from the player's own game files
-# (make PLATFORM=android build/android/build/liftoffgame.so, for now on a PC) and copied to the device with the game files.
+# (make PLATFORM=android build/android/build/reluxegame.so, for now on a PC) and copied to the device with the game files.
 # Uses Android Studio's SDK / NDK / JDK, or setup_sdk.sh's under build/android (tools/android/env.sh). Run from an
 # MSYS2 shell on Windows.
 set -euo pipefail
@@ -34,5 +34,5 @@ W() { cygpath -m "$1" 2>/dev/null || echo "$1"; }
 echo "sdk.dir=$(W "$SDK")" > android/local.properties
 GRADLE=./gradlew; [ $HOST = windows-x86_64 ] && GRADLE=./gradlew.bat
 (cd android && "$GRADLE" --no-daemon -q assembleRelease)
-cp android/app/build/outputs/apk/release/app-release.apk "$A/Liftoff-$VERSION-android.apk"
-echo "built $A/Liftoff-$VERSION-android.apk ($(du -h "$A/Liftoff-$VERSION-android.apk" | cut -f1))"
+cp android/app/build/outputs/apk/release/app-release.apk "$A/Reluxe-$VERSION-android.apk"
+echo "built $A/Reluxe-$VERSION-android.apk ($(du -h "$A/Reluxe-$VERSION-android.apk" | cut -f1))"

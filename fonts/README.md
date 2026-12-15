@@ -1,7 +1,7 @@
 # System fonts
 
 Pikmin 1 and 2 draw their text with the fonts in their own game files, so nothing is needed here. If
-the game asks for the Switch's built-in system font (which isn't part of the game files), Liftoff uses Hiragino
+the game asks for the Switch's built-in system font (which isn't part of the game files), Reluxe uses Hiragino
 Sans (built into macOS, the same style of Japanese gothic as the Switch's Morisawa UD Shin Go), then Arial.
 
 For the exact look there, put your own copies of the system fonts here:

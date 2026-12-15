@@ -1,7 +1,7 @@
-# Liftoff
+# Reluxe
 
-**Liftoff** runs *Pikmin 1* and *Pikmin 2* (Nintendo Switch, 2023) natively on a PC, as **Liftoff 1** and **Liftoff 2**: the games'
-code is statically recompiled, and their own Vulkan drawing runs on the computer's graphics driver. **Liftoff 3** (*Pikmin 3
+**Reluxe** runs *Pikmin 1* and *Pikmin 2* (Nintendo Switch, 2023) natively on a PC, as **Reluxe 1** and **Reluxe 2**: the games'
+code is statically recompiled, and their own Vulkan drawing runs on the computer's graphics driver. **Reluxe 3** (*Pikmin 3
 Deluxe*) is planned.
 
 > **No game files are included.** You need your own copies, version **1.1.0** of each (the game with its update),
@@ -13,14 +13,14 @@ when it's ready to play, in buds when its game code needs building again, in lea
 
 ## Building and running (Windows)
 
-[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools. With the games in `extracted/liftoff1/` and
-`extracted/liftoff2/`:
+[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools. With the games in `extracted/reluxe1/` and
+`extracted/reluxe2/`:
 
     make gen-all    # recompiles the games' code into generated/
     make games      # the program and each game's library, in build/
-    build/liftoff.exe    # the start screen; --play --title=liftoff1 (or liftoff2) goes straight into a game
+    build/reluxe.exe    # the start screen; --play --title=reluxe1 (or reluxe2) goes straight into a game
 
-Saves are in `user/<game>/save`, settings in `user/liftoff.ini`.
+Saves are in `user/<game>/save`, settings in `user/reluxe.ini`.
 
 ## Texture packs
 
@@ -39,7 +39,7 @@ has them.
 ## How it works
 
 - `tools/gen.py` turns each game's ARM64 code into C; `tools/patches.py` has the few instructions changed, by game.
-- `runtime/ui/liftoff_ui.mm` draws the start screen's flowers, leaves and bubbles; the grounds behind them are read from
+- `runtime/ui/reluxe_ui.mm` draws the start screen's flowers, leaves and bubbles; the grounds behind them are read from
   your own game files.
 - `runtime/title.c` lists the games. Each has its own library; they share the SDK module's code.
 - `runtime/hle/gvk.c` is the games' Vulkan: they were built on Nintendo's Hagi library, which draws what the GameCube

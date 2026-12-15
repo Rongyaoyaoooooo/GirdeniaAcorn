@@ -47,3 +47,22 @@ SERVICE("aoc:u", aoc_u) {
     default: ok_logger(s, req, resp);
     }
 }
+
+// ------------------------------------------------------------------ mii:e (the console's Miis: none)
+// New Super Mario Bros. U Deluxe opens the Mii database as it starts. There are no Miis here: every count is 0, and a
+// Mii built on request (BuildRandom / BuildDefault) is all zeros.
+static void mii_database(Service *s, IpcReq *req, IpcResp *resp) {
+    (void)s;
+    switch (req->cmd) {
+    case 0: case 1: OUT(uint8_t, 0) = 0; resp_size(resp, 1); break;               // IsUpdated, IsFullDatabase
+    case 2: case 3: case 4: case 8: case 9: OUT(uint32_t, 0) = 0; resp_size(resp, 4); break;  // GetCount, Get, Get1-3
+    case 6: case 7: memset(resp->data, 0, 0x58); resp_size(resp, 0x58); break;  // BuildRandom, BuildDefault
+    default: LOG("[mii] IDatabaseService cmd %u (ok)\n", req->cmd); resp_size(resp, 0x10);
+    }
+}
+static void mii_root(Service *s, IpcReq *req, IpcResp *resp) {
+    (void)s;
+    if (req->cmd == 0) ipc_return_object(resp, service_new("IDatabaseService", mii_database, NULL));  // GetDatabaseService
+}
+SERVICE("mii:e", mii_e) { mii_root(s, req, resp); }
+SERVICE("mii:u", mii_u) { mii_root(s, req, resp); }

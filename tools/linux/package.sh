@@ -1,10 +1,10 @@
 #!/bin/bash
 # tools/linux/package.sh <x86_64|aarch64> (inside the amd64 build container, tools/linux/appimage.sh): the game built
 # against build/linux/<arch>/deps and the game code generator helper (tools/linux/gen_helper.sh) put together
-# as an AppDir and packed by appimagetool: build/dist/Liftoff-<version>-linux-<arch>.AppImage
+# as an AppDir and packed by appimagetool: build/dist/Reluxe-<version>-linux-<arch>.AppImage
 # (named like the macOS / Windows releases).
 # Shipped next to the executable (usr/bin, where runtime/paths.c rt_resource looks): what the start screen
-# builds the game code with on the player's machine (runtime/gamebuild.c: liftoffgen/, zig/ from tools/fetch_zig.sh,
+# builds the game code with on the player's machine (runtime/gamebuild.c: reluxegen/, zig/ from tools/fetch_zig.sh,
 # gamelib-src/), the window icon, the start screen font. No game code: that's built from the player's own files. usr/lib: the libraries from deps/ only - glibc, libstdc++, the Vulkan loader and the
 # GPU drivers are the system's (a bundled loader would not find the user's drivers). No game files or fonts.
 set -euo pipefail
@@ -15,7 +15,7 @@ P=$L/deps
 B=$L/game
 APPDIR=$L/AppDir
 VERSION=$(sed -n 's/^#define LARECOMP_VERSION "\(.*\)"/\1/p' runtime/ui/launcher.mm)
-OUT="build/dist/Liftoff-$VERSION-linux-$ARCH.AppImage"
+OUT="build/dist/Reluxe-$VERSION-linux-$ARCH.AppImage"
 JOBS=${JOBS:-$(nproc)}  # (JOBS=<n>: fewer - a desktop that crashes under a full all-core load)
 
 tools/linux/build_deps.sh "$ARCH"
@@ -30,32 +30,32 @@ else
 fi
 
 # the app alone (the game code is built on the player's machine)
-make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/liftoff"
-if nm "$B/liftoff" | grep ' f_70' >/dev/null; then echo "$B/liftoff has game code linked in"; exit 1; fi
+make -j"$JOBS" B="$B" DEPS="$P" SHADERC=-lshaderc_shared "${MAKEARGS[@]}" "$B/reluxe"
+if nm "$B/reluxe" | grep ' f_70' >/dev/null; then echo "$B/reluxe has game code linked in"; exit 1; fi
 ZIG_TARGET=$ARCH-linux tools/fetch_zig.sh
 
 # ---- AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" "$APPDIR/usr/lib"
-cp "$B/liftoff" "$APPDIR/usr/bin/"
-llvm-strip --strip-debug "$APPDIR/usr/bin/liftoff"  # (symbols stay: crash backtraces name functions)
+cp "$B/reluxe" "$APPDIR/usr/bin/"
+llvm-strip --strip-debug "$APPDIR/usr/bin/reluxe"  # (symbols stay: crash backtraces name functions)
 cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
-[ -d "$L/helper/liftoffgen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
-cp -R "$L/helper/liftoffgen" build/zig "$APPDIR/usr/bin/"
+[ -d "$L/helper/reluxegen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
+cp -R "$L/helper/reluxegen" build/zig "$APPDIR/usr/bin/"
 mkdir "$APPDIR/usr/bin/gamelib-src"
 cp runtime/cpu.h runtime/simd.h runtime/simd_fp.h runtime/gamelib.h tools/gamelib_entry.c runtime/hle/hle_symbols.txt runtime/cpu32.h \
    "$APPDIR/usr/bin/gamelib-src/"
 cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
 cp recomplauncher.json "$APPDIR/recomplauncher.json"  # (the launcher reads it from the image)
-cp tools/linux/liftoff.desktop "$APPDIR/"
-cp docs/icon/icon_1024.png "$APPDIR/liftoff.png" && ln -sf liftoff.png "$APPDIR/.DirIcon"
+cp tools/linux/reluxe.desktop "$APPDIR/"
+cp docs/icon/icon_1024.png "$APPDIR/reluxe.png" && ln -sf reluxe.png "$APPDIR/.DirIcon"
 
-# libraries: what liftoff needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
+# libraries: what reluxe needs (DT_NEEDED, recursively) that deps/ provides; anything else must be a system one
 needed() { readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'; }
 SYSTEM_LIBS='^(libc|libm|libdl|libpthread|librt|libresolv|libstdc\+\+|libgcc_s|libvulkan)\.so|^ld-linux'
-todo=("$APPDIR/usr/bin/liftoff")
+todo=("$APPDIR/usr/bin/reluxe")
 while [ ${#todo[@]} -gt 0 ]; do
     f=${todo[0]}; todo=("${todo[@]:1}")
     for n in $(needed "$f"); do
@@ -69,7 +69,7 @@ while [ ${#todo[@]} -gt 0 ]; do
         fi
     done
 done
-patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/liftoff"
+patchelf --set-rpath '$ORIGIN/../lib' "$APPDIR/usr/bin/reluxe"
 if ls "$APPDIR/usr/lib" | grep -iE 'x264|x265|xvid|postproc|vulkan'; then  # (no GPL codecs, no Vulkan loader)
     echo "package: library that must not ship"; exit 1
 fi

@@ -45,7 +45,7 @@ static int candidates(const char *game_dir, char out[3][1100]) {
     const char *env = getenv("LARECOMP_GAME_LIB");
     if (env && *env) snprintf(out[n++], 1100, "%s", env);
     char exe_side[1024];
-    char name[128];  // (each game has its own: <key>/liftoffgame.dll)
+    char name[128];  // (each game has its own: <key>/reluxegame.dll)
     snprintf(name, sizeof name, "%s/" GAMELIB_NAME, title_now()->key);
     if (rt_resource(name, NULL, exe_side, sizeof exe_side) && exists(exe_side))
         snprintf(out[n++], 1100, "%s", exe_side);
@@ -122,7 +122,7 @@ bool gamelib_load(const char *game_dir, char *why, size_t why_size) {
     if (!tried_for[title_index()]) {
         tried_for[title_index()] = true;
 #ifdef __ANDROID__  // (no start screen setup on a phone yet: the library is built on a computer, docs/android.md)
-        snprintf(g_error, sizeof g_error, "the game code hasn't been copied over: build liftoffgame.so on a computer and "
+        snprintf(g_error, sizeof g_error, "the game code hasn't been copied over: build reluxegame.so on a computer and "
                  "put it in %s with the game files (docs/android.md, tools/android/deploy.sh)", game_dir);
 #else
         snprintf(g_error, sizeof g_error, "the game code hasn't been built: set up the game files on the start screen");

@@ -139,14 +139,17 @@ class Module:
 
     # ---------------------------------------------------------------- one function: the code reached from its start
     def jump_table(self, a, rb, ro):
-        """`add pc, rb, ro` after `ldr ro, [rb, ri, lsl #2]` and `add rb, pc, #k`: the table's targets, or None"""
+        """`add pc, rb, ro` after `ldr ro, [rb, ri, lsl #2]` and `add rb, pc, #k`: the table's targets, or None. (Or the
+        other way around, as SDK 4's compiler has it: `add r3, pc, #k`, `ldr r2, [r2, r3]`, `add pc, r2, r3`.)"""
         base = None
-        for b in range(a - 4, max(self.lo, a - 64), -4):
-            w = self.word(b)
-            if w & 0x0FFFF000 == 0x028F0000 | rb << 12:  # add rb, pc, #imm
-                rot = (w >> 8 & 15) * 2
-                base = (b + 8 + (((w & 0xFF) >> rot) | ((w & 0xFF) << (32 - rot))) & 0xFFFFFFFF) & 0xFFFFFFFF
-                break
+        for reg in (rb, ro):
+            for b in range(a - 4, max(self.lo, a - 64), -4):
+                w = self.word(b)
+                if w & 0x0FFFF000 == 0x028F0000 | reg << 12:  # add reg, pc, #imm
+                    rot = (w >> 8 & 15) * 2
+                    base = (b + 8 + (((w & 0xFF) >> rot) | ((w & 0xFF) << (32 - rot))) & 0xFFFFFFFF) & 0xFFFFFFFF
+                    break
+            if base is not None: break
         if base is None or not self.in_text(base): return None
         # the bound: `cmp ri, #n` then `bhi` / `bhs` past the table (some targets lie before it: a loop's start)
         count = None
@@ -385,6 +388,7 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
 
     def tail(t, carry):
         if not m.in_text(t): return f'TRAP({t:#x}u); return;'
+        if t not in entries: return f'JUMP32({t:#x}u);'  # (not a function: data that looked like code jumping there)
         refs.add(t)
         s = store if carry & NZCV else ''
         return f'{s}__attribute__((musttail)) return {fname(GUEST_WINDOW + t)}(c);'
@@ -408,7 +412,7 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
             code = f'goto L_{i.target:x};' if i.target in seen else tail(i.target, live_in.get(i.target, 0) | (NZCV if entry in flagret else 0))
         elif k == 'bl':
             t = i.target
-            if m.in_text(t):
+            if m.in_text(t) and t in entries:
                 refs.add(t)
                 code = f'lr = {a + 4:#x}u; {fname(GUEST_WINDOW + t)}(c);'
             else:
@@ -502,6 +506,17 @@ def main():
         for e in list(found):  # (a function that ran into one of them: it ends there now)
             if found[e][0] & new and e not in new: found[e] = m.explore(e, entries, noret)
         print(f'{args.name}: {len(new)} more functions by their prologue', file=sys.stderr)
+    while True:  # what those call (or take the address of) is a function too, and what that calls, ...
+        new = set()
+        for r in found.values():
+            for t in r[3] | r[4]:
+                if m.in_text(t) and t not in entries and t not in m.data and m.lift(t).kind != 'trap': new.add(t)
+        if not new: break
+        entries |= new
+        for e in list(found):  # (a function that ran into one of them: it ends there now)
+            if found[e][0] & new: found.pop(e)
+        for e in sorted(set(entries) - set(found)): found[e] = m.explore(e, entries, noret)
+        print(f'{args.name}: {len(new)} more functions called from those', file=sys.stderr)
     while True:  # functions that can't return (they end in calls of those that can't, traps or endless loops)
         more = set()
         for e, (seen, ext, tables, calls, refs) in found.items():

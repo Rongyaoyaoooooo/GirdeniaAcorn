@@ -15,7 +15,7 @@ save/
 /dump/
 /user/
 /logs/
-/liftoff.ini
+/reluxe.ini
 /build_*.log
 # tools and Python environments (machine-specific)
 tools/venv/

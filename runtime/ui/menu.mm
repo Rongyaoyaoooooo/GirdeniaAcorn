@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "../title.h"
-#include "liftoff_ui.h"
+#include "reluxe_ui.h"
 #include "../hle/hagi.h"
 #include "imgui.h"
 #include "option_rows.h"
@@ -558,7 +558,7 @@ static void tab_display(void) {
     }
     opt_toggle("Show FPS", &g_settings.show_fps, false,
                "Shows the frame rate in the top right corner, and below it what each frame takes, in milliseconds: "
-               "GAME the game's world update, RENDER the game's drawing and Liftoff's translation of it (the "
+               "GAME the game's world update, RENDER the game's drawing and Reluxe's translation of it (the "
                "CPU), GPU the graphics card's work. The largest is what holds the frame rate back - a frame at 60 "
                "fps has 16.7 ms.");
     {   // (runtime/hle/gvk_frames.c)
@@ -584,7 +584,7 @@ static void tab_display(void) {
                      "High dynamic range: the bright parts of the world - the light on a captain's antenna, fire, "
                      "explosions, sparks, a glint of sun - go past the brightness of white menus, up to your display's "
                      "peak, while the rest of the picture looks as it always has. The games know no brighter than white: "
-                     "Liftoff goes by what stands out from around it. Needs an HDR display with HDR turned on in the system's display "
+                     "Reluxe goes by what stands out from around it. Needs an HDR display with HDR turned on in the system's display "
                      "settings (Windows: Settings > System > Display > Use HDR).\n\n%s",
                      st == 2 ? "On: the game goes to your display as HDR." :
                      st == 1 ? "Your display takes HDR." :
@@ -690,7 +690,7 @@ static void tab_display(void) {
                "Works out the game's lighting at up to twice the Switch's resolution each way, so lit edges follow the "
                "shapes instead of stepping along in the Switch's larger pixels. Costs some graphics card time above "
                "900 lines: turn it off if the frame rate drops. Not used on integrated graphics (the Steam Deck's).");
-    // NVIDIA DLSS (runtime/nvn/dlss.h): offered when liftoff_ngx.dll is next to the executable (Windows) or it was
+    // NVIDIA DLSS (runtime/nvn/dlss.h): offered when reluxe_ngx.dll is next to the executable (Windows) or it was
     // built in (Linux); it takes over from the upscaler and anti-aliasing below, which stay for when it can't run
     bool dl_on = false;
     if (dlss_compiled() && game_temporal_upscalers()) {
@@ -813,7 +813,7 @@ extern "C" const char *motion_direct(void);
 // Gameplay: Metroid Prime's own options (runtime/hle/game.c, motion.c), live
 // The Advanced tab (Eden's Graphics > Advanced and Extras, where they mean something for a recompiled game): the
 // present mode, texture filtering, the GPU's clocks, the graphics API, shaders. (Not here: Eden's GPU / DMA
-// accuracy, extended dynamic state, reactive flushing and its other emulation switches - Liftoff runs the game's
+// accuracy, extended dynamic state, reactive flushing and its other emulation switches - Reluxe runs the game's
 // code itself, there's nothing to emulate there; Fast GPU Time - TTYD never times its GPU work, so a faster-looking
 // GPU changes nothing; Memory Layout - see runtime/kernel.c GetInfo 6.)
 static void tab_advanced(void) {
@@ -854,7 +854,7 @@ static void tab_advanced(void) {
         for (int i = 0; i < 3; i++) if (ct_v[i] == g_settings.compact_textures) ci = i;
         if (opt_choice("Compact textures", &ci, ct, 3, 0,
                        "The game's textures are stored in a format (ASTC) most PC graphics cards can't read, so "
-                       "Liftoff unpacks them - to 16 times their size. On: they're packed again into one your card "
+                       "Reluxe unpacks them - to 16 times their size. On: they're packed again into one your card "
                        "reads (BC7), a quarter of the memory, for a very small loss of detail in a few of them. Auto: on "
                        "for integrated graphics such as the Steam Deck's, whose memory is shared with the rest of the "
                        "system (on the Deck, Toad Town's textures take about 0.8 GB instead of 2.9 GB), and for graphics "
@@ -881,10 +881,10 @@ static void tab_advanced(void) {
         for (int i = 0; i < 3; i++) if (api_v[i] == g_settings.renderer) ai = i;
         char d[700];
         snprintf(d, sizeof d,
-                 "How Liftoff talks to your graphics card. Vulkan runs best and has every feature. OpenGL is for "
+                 "How Reluxe talks to your graphics card. Vulkan runs best and has every feature. OpenGL is for "
                  "graphics cards and drivers without Vulkan (such as the GeForce GTX 400 / 500 series): it runs the "
                  "same game, without HDR, NVIDIA DLSS or AMD FSR 3 / 4, and needs OpenGL 4.5. Auto: Vulkan where it "
-                 "works, else OpenGL.\n\nApplies the next time Liftoff starts.\n\nIn use: %s", vk_api_status());
+                 "works, else OpenGL.\n\nApplies the next time Reluxe starts.\n\nIn use: %s", vk_api_status());
         if (opt_choice("Graphics API", &ai, api, 3, 0, d)) g_settings.renderer = api_v[ai];
     }
 #endif
@@ -894,7 +894,7 @@ static void tab_advanced(void) {
         char d[900];
         snprintf(d, sizeof d,
                  "Builds the game's shaders while the start screen is up: everything you've already seen, and the "
-                 "shaders of the rest of the game that come with Liftoff (their code read from your own game "
+                 "shaders of the rest of the game that come with Reluxe (their code read from your own game "
                  "files). Without it, a shader is built the first time it's needed in a session, and whatever uses it "
                  "is missing for a moment - the pop-in and hitch as you walk into a room.\n\nThe first start takes a "
                  "while longer (a minute or more on a Steam Deck; B plays at once, the rest loads while you play), "
@@ -948,7 +948,7 @@ static void tab_gameplay_pikmin(void) {
         opt_section("Discord");
         char d[700];
         snprintf(d, sizeof d, "Your Discord profile shows which game you're playing, and for how long.\n\nNeeds the "
-                              "Discord app running on this computer: Liftoff tells it, and nothing else. Turning this "
+                              "Discord app running on this computer: Reluxe tells it, and nothing else. Turning this "
                               "off clears it at once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
     }
@@ -1022,7 +1022,7 @@ static void tab_gameplay(void) {
         char d[700];
         snprintf(d, sizeof d, "Your Discord profile shows what you're playing: the world Samus is in, your item "
                               "percentage and how long you've played, as games with Discord support do.\n\n"
-                              "Needs the Discord app running on this computer: Liftoff tells it, and nothing "
+                              "Needs the Discord app running on this computer: Reluxe tells it, and nothing "
                               "else. Turning this off clears it at once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
     }
@@ -1177,7 +1177,7 @@ static void tab_mods(void) {
         "GameBanana and similar sites, and Atmosphere cheat files.\n\nTo add one, open the mods folder (below) and "
         "unpack the mod's archive into a folder of its own there. Its romfs or cheats folder can be right inside that "
         "folder, or where an archive for the Switch's SD card has it (atmosphere\\contents\\%016llX\\romfs); "
-        "Liftoff finds it either way. Mods made for version %s of %s.",
+        "Reluxe finds it either way. Mods made for version %s of %s.",
         (unsigned long long)title_now()->title_id, title_now()->version, title_now()->name);
     int n = mods_count(), move_from = -1, move_to = -1;  // (a move: after the rows - the row keeps its id, and the cursor)
     if (!n) opt_action("No mods in the mods folder", "", how, false);
@@ -1222,7 +1222,7 @@ static void tab_mods(void) {
         }
     }
     if (move_from >= 0) { mods_move(move_from, move_to); settings_save(); }
-    if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Liftoff's folder: where mods go."))
+    if (opt_button("Open the mods folder", n ? how : "Opens the mods folder, in Reluxe's folder: where mods go."))
         open_mods_folder();
     if (!NVN_GAME) {  // (runtime/hle/gvk_pack.c)
         opt_section("Texture packs");
@@ -1238,7 +1238,7 @@ static void tab_mods(void) {
             settings_save();
         if (opt_toggle("Dump textures", &g_settings.dump_textures, false,
                        "For making texture packs: each picture the game draws, as you play, is saved as a PNG under the name a pack "
-                       "gives it, in Liftoff's dump folder.\n\nFrom the game's next start."))
+                       "gives it, in Reluxe's dump folder.\n\nFrom the game's next start."))
             settings_save();
         opt_end();
         return;
@@ -1399,7 +1399,7 @@ static void tab_audio(void) {
     }
     if (NVN_GAME) opt_toggle("Room reverb", &g_settings.reverb, true,
                "The game's echo in caves, ruins and big rooms.");
-    // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; liftoff.ini movie_audio
+    // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; reluxe.ini movie_audio
     // still mutes Metroid Prime's movies, the game over one among them)
     opt_section("Controller");
     opt_toggle("Rumble", &g_settings.rumble, true, "The game's rumble on the controller (missiles, damage...).");
@@ -1423,7 +1423,7 @@ static void tab_audio(void) {
     opt_end();
 }
 
-// Quit: back to the start screen (the game reboots to it - Liftoff's own since 2026-10-23; e12a7f6 had a
+// Quit: back to the start screen (the game reboots to it - Reluxe's own since 2026-10-23; e12a7f6 had a
 // "Restart Game" here while it was still LAS Recomp's) or out to the desktop. Each asks first (progress since the
 // last save is lost); B / Esc or Cancel backs out.
 extern "C" void rt_request_reboot(int kind);  // runtime/main.c (RT_REBOOT_TITLE = 2: the start screen)
@@ -1460,7 +1460,7 @@ static void sync_rows(void) {
     const char *keep_d = "This device's save goes up to the server; your other devices get it at their next start. The "
                          "server keeps the other save in its history.";
     const char *use_d = "The server's save replaces this device's at the next start (Quit to Start Screen, or start "
-                        "Liftoff again); this device's is kept as a copy in user/save-sync/backups. Until then, "
+                        "Reluxe again); this device's is kept as a copy in user/save-sync/backups. Until then, "
                         "nothing goes up to the server.";
     if (!ask) {
         if (opt_action("Keep this device's save", "", keep_d)) ask = 1;
@@ -1481,8 +1481,8 @@ static void tab_quit(float scale, bool in_game) {
         ask = 0;
     const char *lost = in_game ? "\n\nProgress since your last save is lost." : "";
     char d1[200], d2[200];
-    snprintf(d1, sizeof d1, "Leaves the game for the Liftoff start screen (PLAY starts it again).%s", lost);
-    snprintf(d2, sizeof d2, "Closes Liftoff.%s", lost);
+    snprintf(d1, sizeof d1, "Leaves the game for the Reluxe start screen (PLAY starts it again).%s", lost);
+    snprintf(d2, sizeof d2, "Closes Reluxe.%s", lost);
     opt_begin("##quit", scale);
     opt_section("Quit");
     if (!ask) {
@@ -1657,7 +1657,7 @@ static void open_file(const char *path) {  // (its own program: a text editor fo
 }
 
 static void tab_report(bool in_game) {
-    static ReportForm f;  // (kept while Liftoff runs: closing the menu doesn't lose what was typed)
+    static ReportForm f;  // (kept while Reluxe runs: closing the menu doesn't lose what was typed)
     static bool own_copy, log_ok, setup_filled, shot_test = getenv("LARECOMP_REPORT_TEST") != NULL;
     static int log_sel = -1, was_state = -1;
     if (!setup_filled) {
@@ -1701,7 +1701,7 @@ static void tab_report(bool in_game) {
     text_row("What happened", f.what, sizeof f.what, "What you saw or heard, and what you expected instead.");
     text_row("Where and how", f.where, sizeof f.where, "Where, and how to make it happen: the area (the banner names it when you "
              "enter) or the menu, battle, cutscene or start screen, and the moment. Does it happen every time? The steps to get there help a lot.");
-    text_row("Your setup", f.setup, sizeof f.setup, "Filled in from what Liftoff knows: your controller, whether you "
+    text_row("Your setup", f.setup, sizeof f.setup, "Filled in from what Reluxe knows: your controller, whether you "
              "started it from Steam, your display, the frame rate, HDR, the upscaler, mods and your graphics card. Add your "
              "CPU, the aspect ratio you play at, or anything else that may matter.");
 
@@ -1717,26 +1717,26 @@ static void tab_report(bool in_game) {
         std::string which = logs[i].this_run ? "the log of the session you're in now"
                                              : "last written " + when_text(logs[i].modified);
         snprintf(desc, sizeof desc, "%s - %s. Send the log of the session where the problem happened: every start of "
-                 "Liftoff writes a new log, named by the date and time it started, and the newest 10 are kept - "
+                 "Reluxe writes a new log, named by the date and time it started, and the newest 10 are kept - "
                  "after a crash or a freeze, pick the session it happened in. It's sent along with the report, always, "
                  "with your home folder written as ~ in it.", logs[i].name, which.c_str());
         if (opt_radio(label, log_sel == i, desc)) log_sel = i;
     }
     if (!nlogs) {
         opt_disable_next();
-        opt_action("No log found", "", "Liftoff writes no log file in this run (it was started from a terminal, or "
+        opt_action("No log found", "", "Reluxe writes no log file in this run (it was started from a terminal, or "
                    "with what it prints sent elsewhere), and there's none from an earlier run. A report can't be sent "
-                   "without one: start Liftoff the usual way, make the problem happen, then report it.");
+                   "without one: start Reluxe the usual way, make the problem happen, then report it.");
     } else if (opt_action("Open the log", "", "Opens the chosen log, so you can see what's sent.")) {
         open_file(logs[log_sel].path);
     }
 
     opt_section("Before you send it");
-    if (opt_check("My own copy of the game, v1.1.0", own_copy, "", "I set Liftoff up from my own copy of the game, with "
+    if (opt_check("My own copy of the game, v1.1.0", own_copy, "", "I set Reluxe up from my own copy of the game, with "
                   "its version 1.1.0 update."))
         own_copy = !own_copy;
     if (opt_check("The log is from the problem's session", log_ok, "", "The log chosen above is from the play session "
-                  "where the problem happened, not from a later start of Liftoff."))
+                  "where the problem happened, not from a later start of Reluxe."))
         log_ok = !log_ok;
     if (opt_check("I looked at the open issues", f.checked_issues, "", "This problem isn't on the open issues yet "
                   "(See the open issues, below, opens them in your browser). If it is, add to that one on GitHub instead."))
@@ -1758,8 +1758,8 @@ static void tab_report(bool in_game) {
     if (!log_ok) missing += "\n- the log check";
     static const char *const sign_desc = "The report goes on the project's GitHub Issues under your own GitHub account, "
         "so GitHub tells you when someone replies, and you can add screenshots or a video to it. Signing in shows a code: "
-        "Liftoff opens github.com/login/device in your browser (or open it on your phone) - enter the code there and "
-        "authorize Liftoff. No GitHub account? Making one is free. The sign-in is kept only until Liftoff closes.";
+        "Reluxe opens github.com/login/device in your browser (or open it on your phone) - enter the code there and "
+        "authorize Reluxe. No GitHub account? Making one is free. The sign-in is kept only until Reluxe closes.";
     if (!report_available()) {
         opt_disable_next();
         opt_action("Sign in with GitHub", "", "Sending from here isn't set up in this build. Use the form on GitHub, "
@@ -1775,7 +1775,7 @@ static void tab_report(bool in_game) {
         char desc[700];
         long left = (long)(rs.code_expires - time(NULL));
         snprintf(desc, sizeof desc, "Go to %s (in your browser, or on your phone), enter this code and authorize "
-                 "Liftoff.%s It works for %ld more minutes. Select this to open the page again.", rs.verify_url,
+                 "Reluxe.%s It works for %ld more minutes. Select this to open the page again.", rs.verify_url,
                  clipped ? " The code is on the clipboard too." : "", left > 0 ? (left + 59) / 60 : 0);
         if (opt_action("Enter this code on GitHub", rs.user_code, desc)) SDL_OpenURL(rs.verify_url);
         if (opt_action("Cancel sign-in", "", "Stops signing in.")) report_sign_in_cancel();
@@ -1793,7 +1793,7 @@ static void tab_report(bool in_game) {
             report_send(&f);
         }
         if (opt_action("Sign out", rs.login[0] ? rs.login : "", "Forgets the GitHub sign-in now (it's forgotten anyway "
-                       "when Liftoff closes)."))
+                       "when Reluxe closes)."))
             report_sign_out();
     } else if (rs.state == REP_SENDING) {
         opt_disable_next();
@@ -2558,7 +2558,7 @@ bool menu_window_header(float scale, ImFont *title_font, const char *title) {
         ImGui::SetCursorPosX((ww - tw) * 0.5f);
         ImVec2 tp = ImGui::GetCursorScreenPos();
         ImGui::Dummy(ImGui::CalcTextSize(title));
-        liftoff::glass_text(dl, ImGui::GetFont(), ImGui::GetFontSize(), tp, title, 0.8f);  // (as the start screen's words)
+        reluxe::glass_text(dl, ImGui::GetFont(), ImGui::GetFontSize(), tp, title, 0.8f);  // (as the start screen's words)
         ImVec2 ta = ImGui::GetItemRectMin(), tb = ImGui::GetItemRectMax();
         float y = (ta.y + tb.y) * 0.5f, gap = 26 * scale, wx = ImGui::GetWindowPos().x, edge = 96 * scale;
         ImU32 lc = theme::u32(theme::mp_line, 0.8f);

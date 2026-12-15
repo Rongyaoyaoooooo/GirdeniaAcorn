@@ -1,8 +1,8 @@
-// The start screen's pictures (liftoff_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
+// The start screen's pictures (reluxe_ui.h). The flowers, leaves, buds and bubbles are painted here, once, into
 // textures; only the grounds are the games': a picture of each one's title screen, read from the player's own files
 // (romfs data/texture_replace/*.har + .hix - PNGs one after another, and an index by the hash of the texture each
-// stands in for). Nothing of the games ships with Liftoff.
-#include "liftoff_ui.h"
+// stands in for). Nothing of the games ships with Reluxe.
+#include "reluxe_ui.h"
 
 #include <SDL3/SDL.h>
 #include <atomic>
@@ -22,7 +22,7 @@ uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // runtime/nvn/
 void vk_imgui_texture_free(uint64_t id);
 }
 
-namespace liftoff {
+namespace reluxe {
 static const float PI = 3.14159265f;
 static float clamp01(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
 static float step01(float a, float b, float x) { x = clamp01((x - a) / (b - a)); return x * x * (3 - 2 * x); }
@@ -256,7 +256,7 @@ static void draw_word(ImDrawList *dl, const Word &w, ImVec2 c, float h, Stage st
 }
 
 float logo(ImDrawList *dl, ImVec2 c, float h) {
-    static const Word w = plant("LIFTOFF", 0.33f, 0.066f, 0.062f, 0.100f);
+    static const Word w = plant("RELUXE", 0.33f, 0.066f, 0.062f, 0.100f);
     sprite(dl, T_DOT, c, h * 2.6f, 0, rgba(0, 0, 0, 0.30f));  // (the ground a little darker behind it)
     draw_word(dl, w, c, h, FLOWER, ImVec4(1, 1, 1, 1), 0.15f, 1.0f, 1);
     return w.w * h;
@@ -284,11 +284,8 @@ void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit
 }
 
 // ------------------------------------------------------------------ the ground
-// Liftoff 1: the leaves around Pikmin 1's title; Liftoff 2: the maple leaves of Pikmin 2's
-static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {  // (TITLE_PIKMIN1, 2)
-    {"title", 0x6b81712e99a8f2d0ull, ImVec4(0.04f, 0.08f, 0.96f, 0.90f)},
-    {"Title", 0xd26f0399716387b0ull, ImVec4(0.06f, 0.13f, 0.95f, 0.93f)},
-};
+// (none yet: drawn leaves)
+static const struct { const char *file; uint64_t hash; ImVec4 uv; } k_ground[TITLE_COUNT] = {{NULL, 0, ImVec4(0, 0, 1, 1)}};
 static struct { uint64_t id; int w, h; std::vector<uint8_t> px; std::atomic<int> state; } g_ground[TITLE_COUNT];
 static std::thread g_readers[TITLE_COUNT];  // (state: 0 not asked, 1 being read, 2 read, 3 on the GPU or not there)
 
@@ -316,7 +313,7 @@ static std::vector<uint8_t> har_file(const std::string &base, uint64_t hash) {
 
 void load_ground(int i) {
     if (i < 0 || i >= TITLE_COUNT || g_ground[i].state || getenv("LARECOMP_NO_GAME_ART")) return;  // (test: none set up)
-    if (!k_ground[i].file) { g_ground[i].state = 3; return; }  // (none known: Liftoff 3)
+    if (!k_ground[i].file) { g_ground[i].state = 3; return; }  // (none known: Reluxe 3)
     g_ground[i].state = 1;
     std::string base = std::string(title_root(i)) + "/romfs/data/texture_replace/" + k_ground[i].file;
     if (g_readers[i].joinable()) g_readers[i].join();
@@ -345,14 +342,14 @@ void upload() {
 }
 
 static ImU32 season(int title, float k, float light, float a) {  // a leaf's color: k 0 - 1 picks it
-    if (title == TITLE_PIKMIN1) return rgba(mix(0.16f, 0.50f, k) * light, mix(0.42f, 0.78f, k) * light, mix(0.10f, 0.22f, k) * light, a);
+    if (false) return rgba(mix(0.16f, 0.50f, k) * light, mix(0.42f, 0.78f, k) * light, mix(0.10f, 0.22f, k) * light, a);
     static const ImVec4 c[4] = {{0.78f, 0.13f, 0.12f, 1}, {0.90f, 0.36f, 0.12f, 1}, {0.92f, 0.66f, 0.18f, 1}, {0.56f, 0.10f, 0.12f, 1}};
     const ImVec4 &v = c[(int)(k * 3.99f)];
     return rgba(v.x * light, v.y * light, v.z * light, a);
 }
 
 static void one_ground(ImDrawList *dl, ImVec2 ds, int i, float a) {
-    bool green = i == TITLE_PIKMIN1;
+    bool green = false;
     float t = (float)ImGui::GetTime();
     ImU32 soil0 = green ? rgba(0.10f, 0.12f, 0.06f, a) : rgba(0.19f, 0.11f, 0.06f, a);
     ImU32 soil1 = green ? rgba(0.05f, 0.07f, 0.03f, a) : rgba(0.10f, 0.05f, 0.03f, a);
@@ -411,7 +408,7 @@ void backdrop(ImDrawList *dl, ImVec2 ds, int title) {
         float period = mix(13, 22, rnd(i * 9 + 400)), ph = fmodf(f / period + rnd(i * 9 + 401), 1);
         float x = ds.x * rnd(i * 9 + 402 + (int)(f / period + rnd(i * 9 + 401)) * 77) + 60 * k * sinf(ph * 9 + i);
         float s = mix(9, 16, rnd(i * 9 + 403)) * k, turn = ph * 7 + i + 0.6f * sinf(ph * 11);
-        sprite(dl, title == TITLE_PIKMIN1 ? T_LEAF : T_MAPLE, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
+        sprite(dl, false ? T_LEAF : T_MAPLE, ImVec2(x, mix(-30 * k, ds.y + 30 * k, ph)), s, turn,
                season(title, rnd(i * 9 + 404), 0.95f, 0.9f));
     }
 }
@@ -460,4 +457,4 @@ void finish() {
     }
     for (auto &t : g_tex) vk_imgui_texture_free(t), t = 0;
 }
-}  // namespace liftoff
+}  // namespace reluxe

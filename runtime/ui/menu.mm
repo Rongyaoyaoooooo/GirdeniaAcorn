@@ -516,8 +516,8 @@ static void tab_display(void) {
         const char *aspects[] = {"Unlocked", "Original 16:9"};
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                    "Unlocked: a window wider than 16:9 - an ultrawide screen, 21:9 or 32:9 - shows more of the world "
-                   "to the sides instead of black bars. The HUD, menus and text keep their shape in the middle 16:9. "
-                   "Original 16:9: the game's own framing, with bars.");
+                   "to the sides instead of black bars. The HUD goes out to the screen's sides; menus and text keep "
+                   "their shape in the middle. Original 16:9: the game's own framing, with bars.");
     }
     if (PRIME_OPTIONS) {  // (Prime's HUD, pause screen and crosshair hooks)
         {   // (runtime/nvn/vulkan/exec.c hud_side)

@@ -159,6 +159,13 @@ class Module:
                 rot = (w >> 8 & 15) * 2
                 n = ((w & 0xFF) >> rot | (w & 0xFF) << (32 - rot)) & 0xFFFFFFFF if rot else w & 0xFF
                 count = n + 1 if w2 >> 28 == 8 else n
+                # (the bound on the index shifted right: `lsr r1, r0, #k`, `cmp r1, #n` - 2^k times as many entries)
+                rc = w >> 16 & 15
+                for c in range(b - 4, max(self.lo, b - 16), -4):
+                    wl = self.word(c)
+                    if wl & 0x0FEF0070 == 0x01A00020 and (wl >> 12) & 15 == rc and (wl >> 7) & 31:
+                        count <<= (wl >> 7) & 31
+                        break
                 break
         tgts, i = [], 0
         lim = self.hi

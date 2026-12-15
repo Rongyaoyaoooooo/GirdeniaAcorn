@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
-Name=Liftoff
+Name=Reluxe
 Comment=Pikmin 1 and 2, recompiled (bring your own game files)
-Exec=liftoff
-Icon=liftoff
+Exec=reluxe
+Icon=reluxe
 Categories=Game;
 Terminal=false

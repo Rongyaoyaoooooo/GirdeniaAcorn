@@ -47,7 +47,7 @@ void save_sync_start(void) {
     snprintf(user, sizeof user, "%s" SEP "user", rt_data_root());
     snprintf(save, sizeof save, "%s" SEP "%s" SEP "save" SEP "save_0", user, title_now()->key);  // (services/fs.c: the game's save mount)
     extern const char *rt_version(void);  // runtime/ui/launcher.mm
-    snprintf(version, sizeof version, "Liftoff %s", rt_version());
+    snprintf(version, sizeof version, "Reluxe %s", rt_version());
     static const char *const skip[] = {"*.pending", NULL};  // (a save being written: services/fs.c, renamed at the Commit)
     RecompSavesSetup s = {.game = title_now()->key, .set = "saves", .user_dir = user, .save_dir = save, .skip = skip,
                           .port_version = version, .log = sync_log, .note = sync_note};

@@ -12,10 +12,10 @@
 
 #define SETTINGS_FILE settings_file()
 
-// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's liftoff.ini)
+// LARECOMP_SETTINGS=<path>: another settings file (test runs never touch the player's reluxe.ini)
 static const char *settings_file(void) {
     const char *e = getenv("LARECOMP_SETTINGS");
-    return e && *e ? e : "user/liftoff.ini";  // (runtime/paths.c: the player's files in user/)
+    return e && *e ? e : "user/reluxe.ini";  // (runtime/paths.c: the player's files in user/)
 }
 
 Settings g_settings = {
@@ -427,7 +427,7 @@ void settings_load(void) {
     if (migrated) settings_save();
 }
 
-// The settings as liftoff.ini has them, written through put: to the file, or to a buffer (Out.s) for the log
+// The settings as reluxe.ini has them, written through put: to the file, or to a buffer (Out.s) for the log
 typedef struct { FILE *f; char *s; size_t n, cap; } Out;
 static void put(void *ctx, const char *fmt, ...) {
     Out *o = ctx;
@@ -442,7 +442,7 @@ static void put(void *ctx, const char *fmt, ...) {
 }
 
 static void write_settings(void *o) {
-    put(o, "# Liftoff settings (edited from the in-game menu: F1, or L3+R3 on a controller)\n");
+    put(o, "# Reluxe settings (edited from the in-game menu: F1, or L3+R3 on a controller)\n");
     put(o, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
     put(o, "hud = %s\n", g_settings.hud == HUD_MIDDLE ? "middle" : g_settings.hud == HUD_21_9 ? "21:9" : "edges");
     put(o, "pause = %s\n", g_settings.pause == PAUSE_MIDDLE ? "middle" : "fill");

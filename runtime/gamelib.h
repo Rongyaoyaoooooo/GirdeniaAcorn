@@ -9,13 +9,13 @@
 #include "cpu.h"
 
 #if defined(_WIN32)
-#define GAMELIB_NAME "liftoffgame.dll"
+#define GAMELIB_NAME "reluxegame.dll"
 #define GAMELIB_EXPORT __declspec(dllexport)
 #elif defined(__APPLE__)
-#define GAMELIB_NAME "liftoffgame.dylib"
+#define GAMELIB_NAME "reluxegame.dylib"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #else
-#define GAMELIB_NAME "liftoffgame.so"
+#define GAMELIB_NAME "reluxegame.so"
 #define GAMELIB_EXPORT __attribute__((visibility("default")))
 #endif
 

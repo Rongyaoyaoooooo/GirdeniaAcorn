@@ -1,6 +1,6 @@
-# Liftoff on macOS (Apple Silicon)
+# Reluxe on macOS (Apple Silicon)
 
-Status: not built for Liftoff yet (these are the steps of the port it started from)
+Status: not built for Reluxe yet (these are the steps of the port it started from)
 on a Mac. The renderer and the Mac support come from PrimeRecomp, which plays on Apple Silicon. Intel Macs aren't
 supported: the game code is built for Apple Silicon.
 
@@ -19,13 +19,13 @@ Known: the first time a new shader is drawn MoltenVK compiles it for Metal, whic
 momentarily black object; later runs use the caches (`cache/` in the data folder, saved when the app quits).
 
 ## Running the app
-1. Open the release's `Liftoff-<version>-macOS.dmg` and drag `Liftoff.app` onto Applications (or anywhere).
+1. Open the release's `Reluxe-<version>-macOS.dmg` and drag `Reluxe.app` onto Applications (or anywhere).
    A build you made yourself opens directly. A downloaded one is ad-hoc signed, not notarized, and macOS marks it
    and every file in it as downloaded: it refuses the app, and kills the generator and zig inside it when the start
    screen runs them (checked 2026-10-26 on macOS 27 with a quarantined copy of the v0.0.3 dmg: both exit 137). Clear
    the mark once in Terminal (again after each update):
 
-       xattr -dr com.apple.quarantine /Applications/Liftoff.app
+       xattr -dr com.apple.quarantine /Applications/Reluxe.app
 
    Then open it. (Whether System Settings -> Privacy & Security -> Open Anyway alone also lets the app run its
    tools is untested.)
@@ -35,8 +35,8 @@ momentarily black object; later runs use the caches (`cache/` in the data folder
 
 Needs: a Mac with Apple Silicon (M1 or newer) and macOS 15 or newer, and about 8 GB of free disk space.
 
-Everything the app writes lives in `~/Library/Application Support/io.github.liftoff`: game files (`extracted/`),
-the game code library, saves, settings (`liftoff.ini`), shader caches. Each start writes its own log
+Everything the app writes lives in `~/Library/Application Support/io.github.reluxe`: game files (`extracted/`),
+the game code library, saves, settings (`reluxe.ini`), shader caches. Each start writes its own log
 in `user/logs` there, named by its date and time (the newest 10 kept): attach the one from the session with the
 problem to bug reports. "Delete game files"
 on the start screen removes the copied game files again. `LARECOMP_DATA_ROOT=<dir>` uses another folder.
@@ -49,7 +49,7 @@ Needs Xcode (or its command line tools), CMake, Ninja and Python 3 (`brew instal
 
     make deps           # once: SDL3, LGPL FFmpeg, the Vulkan loader, MoltenVK, shaderc and the Vulkan / VMA headers
                         # from pinned sources into build/deps (built for macOS 15), plus Python 3.12 for the helper
-    make -j             # -> build/liftoff, the start screen (no game code yet)
+    make -j             # -> build/reluxe, the start screen (no game code yet)
 
 The app itself holds no game code. Either set up the game files on its start screen (it then needs the generator and
 the compiler, below), or recompile the game in the checkout:
@@ -57,16 +57,16 @@ the compiler, below), or recompile the game in the checkout:
     python3 -m venv tools/venv && tools/venv/bin/pip install capstone==5.0.9 unicorn==2.1.4 lz4==4.4.5
     # your own game files as extracted/exefs, extracted/romfs (the game reads romfs/ in place)
     make gen            # once: recompile the game from extracted/exefs
-    make -j             # -> build/liftoff and the game code library build/liftoffgame.dylib
+    make -j             # -> build/reluxe and the game code library build/reluxegame.dylib
 
-Run `./build/liftoff` from the repo root: with `extracted/` in the starting folder it uses that folder for
-everything (dev mode) instead of `~/Library/Application Support/io.github.liftoff`.
+Run `./build/reluxe` from the repo root: with `extracted/` in the starting folder it uses that folder for
+everything (dev mode) instead of `~/Library/Application Support/io.github.reluxe`.
 
 ## The app
-    make gen-helper     # the game code generator without Python (build/helper/liftoffgen)
+    make gen-helper     # the game code generator without Python (build/helper/reluxegen)
     tools/fetch_zig.sh  # the compiler the start screen builds the game code with (build/zig)
-    make app            # -> build/Liftoff.app (runs on macOS 15+; no game code or game files inside)
-    make dmg            # -> build/dist/Liftoff-<version>-macOS.dmg (the app next to an Applications shortcut)
+    make app            # -> build/Reluxe.app (runs on macOS 15+; no game code or game files inside)
+    make dmg            # -> build/dist/Reluxe-<version>-macOS.dmg (the app next to an Applications shortcut)
 
 `make app` builds the runtime again in `build/mac15` against `build/deps` and packages it with
 `tools/bundle_macos.sh`: the executable in `Contents/MacOS`, its libraries and MoltenVK in `Contents/Frameworks`,

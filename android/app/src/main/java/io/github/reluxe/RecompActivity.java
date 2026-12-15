@@ -1,4 +1,4 @@
-package io.github.liftoff;
+package io.github.reluxe;
 
 import org.libsdl.app.SDLActivity;
 

@@ -1,6 +1,6 @@
 // Pictures from the player's own game files for the start screen (runtime/ui/launcher.mm): a texture of one of the
 // game's UI files (romfs ui/*.bfres.zst - its layouts, each with its textures in a BNTX), decoded to RGBA8.
-// Nothing of the game ships with Liftoff: these are read from the romfs the player set up.
+// Nothing of the game ships with Reluxe: these are read from the romfs the player set up.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>

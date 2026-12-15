@@ -5,17 +5,11 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Pikmin 1 and 2 (2023) are the GameCube / Wii games' own code built for the Switch, on Nintendo's Hagi library: its
-// "Flipper" part draws what the games ask of the Wii's graphics chip with Vulkan (runtime/hle/gvk.c), and its DSP part
-// mixes their sound. Both were built with the same SDK (14.3.0), so they share the SDK module's generated code.
+// New Super Mario Bros. U Deluxe (2019) is 32-bit ARM code (runtime/arm32.c, tools/gen32.py) drawing with NVN
+// (runtime/nvn), built with SDK 4.4.0
 const Title k_titles[TITLE_COUNT] = {
-    [TITLE_PIKMIN1] = {"liftoff1", "Liftoff 1", "Pikmin 1", "1.1.0", 0x0100AA80194B0000ull,
-                       {0x3a, 0x8e, 0x74, 0x4d, 0x8f, 0x65, 0xcd, 0xea}, false, "pikmin1"},
-    [TITLE_PIKMIN2] = {"liftoff2", "Liftoff 2", "Pikmin 2", "1.1.0", 0x0100D680194B2000ull,
-                       {0x9a, 0x25, 0x7f, 0xab, 0x83, 0x44, 0x42, 0x14}, false, "pikmin2"},
-    // Pikmin 3 Deluxe (2020) is 32-bit ARM code drawing with NVN (runtime/arm32.c, runtime/nvn)
-    [TITLE_PIKMIN3] = {"liftoff3", "Liftoff 3", "Pikmin 3 Deluxe", "1.1.3", 0x0100F4C009322000ull,
-                       {0xd4, 0x67, 0xf5, 0xad, 0x36, 0x7b, 0xbe, 0xe8}, true, "CMCmn", true},
+    [TITLE_RELUXE] = {"reluxe", "Reluxe", "New Super Mario Bros. U Deluxe", "1.0.0", 0x0100EA80032EA000ull,
+                      {0xae, 0xe6, 0xdc, 0xcc, 0x06, 0xd9, 0xc0, 0x5b}, true, "RDashRes", true},
 };
 
 static int g_index = -1;
@@ -30,7 +24,7 @@ int title_find(const char *key) {
 int title_index(void) {
     if (g_index < 0) {
         int e = title_find(getenv("LARECOMP_TITLE"));
-        g_index = e >= 0 ? e : TITLE_PIKMIN1;
+        g_index = e >= 0 ? e : TITLE_RELUXE;
     }
     return g_index;
 }

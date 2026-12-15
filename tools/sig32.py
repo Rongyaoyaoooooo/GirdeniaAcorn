@@ -23,6 +23,7 @@ NVN = {
     'nvnQueueSubmitCommands': 'pip', 'nvnQueuePresentTexture': 'ppi', 'nvnQueueFenceSync': 'ppii', 'nvnQueueWaitSync': 'pp',
     # window
     'nvnWindowBuilderSetTextures': 'pip', 'nvnWindowBuilderGetTexture': 'pi', 'nvnWindowAcquireTexture': 'ppp',
+    'nvnQueueAcquireTexture': 'ppp',  # (old NVN: the queue acquires from the window)
     'nvnWindowSetCrop': 'piiii', 'nvnWindowGetCrop': 'pp',
     # program
     'nvnProgramSetShaders': 'pip', 'nvnProgramSetShadersExt': 'pip', 'nvnProgramSetSubroutineLinkage': 'pip',
@@ -123,6 +124,7 @@ OTHER = {
     '_ZN2nn2vi10InitializeEv': '', '_ZN2nn2vi8FinalizeEv': '', '_ZN2nn2vi18OpenDefaultDisplayEPPNS0_7DisplayE': 'p',
     '_ZN2nn2vi12CloseDisplayEPNS0_7DisplayE': 'p', '_ZN2nn2vi11CreateLayerEPPNS0_5LayerEPNS0_7DisplayE': 'pp',
     '_ZN2nn2vi12DestroyLayerEPNS0_5LayerE': 'p', '_ZN2nn2vi12SetLayerCropEPNS0_5LayerEiiii': 'piiii',
+    '_ZN2nn2vi19SetLayerScalingModeEPNS0_5LayerENS0_11ScalingModeE': 'pi',
     '_ZN2nn2vi15GetNativeWindowEPPvPNS0_5LayerE': 'pp',
     '_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE': 'pp',
     '_ZN2nv16FinalizeGraphicsEv': '',

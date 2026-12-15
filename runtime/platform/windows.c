@@ -284,10 +284,10 @@ void plat_thread_perf_core(int role) {
 }
 
 // ---- process
-// The session log (runtime/log.c): every start writes user\logs\liftoff_<date>_<time>.log next to the exe
-// (LARECOMP_DATA_ROOT: in that folder instead), the newest 10 kept, whether Liftoff was started from Steam,
+// The session log (runtime/log.c): every start writes user\logs\reluxe_<date>_<time>.log next to the exe
+// (LARECOMP_DATA_ROOT: in that folder instead), the newest 10 kept, whether Reluxe was started from Steam,
 // RecompLauncher, a console or with its output redirected - those still get every line, as before. (Until 2026-11-29:
-// liftoff.log next to the exe and liftoff.previous.log the run before - both join the others at the first start.)
+// reluxe.log next to the exe and reluxe.previous.log the run before - both join the others at the first start.)
 // Release builds are GUI-subsystem executables (no console window): a fatal error shows a message box
 // (plat_fatal_notice) instead of vanishing.
 const char *plat_log_path(void) { return log_path(); }
@@ -313,8 +313,8 @@ static void log_to_file(void) {
 static void require_cpu(void) {
     __builtin_cpu_init();
     if (__builtin_cpu_supports("sse4.2") && __builtin_cpu_supports("popcnt") && __builtin_cpu_supports("ssse3")) return;
-    MessageBoxA(NULL, "Liftoff needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
-                "Liftoff", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, "Reluxe needs a CPU with SSE4.2 (Intel Nehalem / 2008 or newer, AMD Bulldozer / 2011 or newer).",
+                "Reluxe", MB_ICONERROR | MB_OK);
     ExitProcess(1);
 }
 
@@ -324,7 +324,7 @@ void plat_fatal_notice(void) {
     if (!path[0]) return;
     if (log_stderr_elsewhere() && !getenv("RECOMPLAUNCHER")) return;  // (a console, a script's file: they show it)
     fflush(stderr);
-    char text[1024] = "Liftoff stopped because of an error.";
+    char text[1024] = "Reluxe stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -340,7 +340,7 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "Liftoff stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, "Reluxe stopped because of an error:\n\n%.600s", line);
             // (issue #50: a GPU reset mid-game said "needs Vulkan 1.3" to a player with a Vulkan 1.4 driver - the
             // driver advice is for the start, when no Vulkan 1.3 device or instance could be made)
             size_t l = strlen(text);
@@ -350,21 +350,21 @@ void plat_fatal_notice(void) {
                          "GPU driver can help.");
             else if (strstr(line, "vkCreateInstance") || strstr(line, "Vulkan 1.3") || strstr(line, "vkCreateDevice") ||
                      strstr(line, "no Vulkan device"))
-                snprintf(text + l, sizeof text - l, "\n\nLiftoff needs a graphics driver with Vulkan 1.3: install the "
+                snprintf(text + l, sizeof text - l, "\n\nReluxe needs a graphics driver with Vulkan 1.3: install the "
                          "latest driver for your GPU (NVIDIA, AMD or Intel).");
         }
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    MessageBoxA(NULL, text, "Liftoff", MB_ICONERROR | MB_OK);
+    MessageBoxA(NULL, text, "Reluxe", MB_ICONERROR | MB_OK);
 }
 
 // Windows' accessibility shortcuts - Shift pressed five times (Sticky Keys), right Shift held 8 s (Filter Keys), Num
 // Lock held 5 s (Toggle Keys) - stop the game with a question box: Shift is a binding (Left Shift locks on in the
-// Keyboard only layout). As Microsoft advises for games ("Disabling Shortcut Keys in Games"): while Liftoff runs the
+// Keyboard only layout). As Microsoft advises for games ("Disabling Shortcut Keys in Games"): while Reluxe runs the
 // shortcuts are off, unless the feature itself is on (then they're left alone), and they're put back as it ends. For
 // this session only, not the user's profile (no SPIF_UPDATEINIFILE: a crash leaves them off until Windows signs out).
-// A process this one starts in its place (plat_exec) gets the flags as they were through LIFTOFF_ACCESS_KEYS.
+// A process this one starts in its place (plat_exec) gets the flags as they were through RELUXE_ACCESS_KEYS.
 static STICKYKEYS g_sticky = {sizeof g_sticky};
 static TOGGLEKEYS g_toggle = {sizeof g_toggle};
 static FILTERKEYS g_filter = {sizeof g_filter};
@@ -384,13 +384,13 @@ static void access_keys_off(void) {
         !SystemParametersInfoA(SPI_GETTOGGLEKEYS, sizeof g_toggle, &g_toggle, 0) ||
         !SystemParametersInfoA(SPI_GETFILTERKEYS, sizeof g_filter, &g_filter, 0))
         return;
-    unsigned long sk, tk, fk;  // (started by an earlier Liftoff process: its flags were the ones from before)
-    const char *was = getenv("LIFTOFF_ACCESS_KEYS");
+    unsigned long sk, tk, fk;  // (started by an earlier Reluxe process: its flags were the ones from before)
+    const char *was = getenv("RELUXE_ACCESS_KEYS");
     if (was && sscanf(was, "%lx,%lx,%lx", &sk, &tk, &fk) == 3)
         g_sticky.dwFlags = (DWORD)sk, g_toggle.dwFlags = (DWORD)tk, g_filter.dwFlags = (DWORD)fk;
     else {
         char v[64];
-        snprintf(v, sizeof v, "LIFTOFF_ACCESS_KEYS=%lx,%lx,%lx", (unsigned long)g_sticky.dwFlags,
+        snprintf(v, sizeof v, "RELUXE_ACCESS_KEYS=%lx,%lx,%lx", (unsigned long)g_sticky.dwFlags,
                  (unsigned long)g_toggle.dwFlags, (unsigned long)g_filter.dwFlags);
         _putenv(v);
     }
@@ -406,7 +406,7 @@ static void access_keys_off(void) {
     SystemParametersInfoA(SPI_SETTOGGLEKEYS, sizeof t, &t, 0);
     SystemParametersInfoA(SPI_SETFILTERKEYS, sizeof f, &f, 0);
     atexit(access_keys_restore);  // (and plat_terminate: the quick exit skips the handlers registered before it)
-    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while Liftoff runs\n");
+    fprintf(stderr, "[input] Windows' Sticky Keys / Filter Keys / Toggle Keys shortcuts off while Reluxe runs\n");
 }
 
 void plat_init(void) {
@@ -507,7 +507,7 @@ void plat_pc_name(uint64_t pc, char *buf, size_t n) {
     const char *s = plat_symbol(pc, &off);
     uint64_t exe = (uint64_t)(uintptr_t)GetModuleHandleA(NULL);
     if (s) snprintf(buf, n, "%s+%llx", s, (unsigned long long)off);
-    else if (pc >= exe && pc - exe < 0x10000000ull) snprintf(buf, n, "liftoff+%llx", (unsigned long long)(pc - exe));
+    else if (pc >= exe && pc - exe < 0x10000000ull) snprintf(buf, n, "reluxe+%llx", (unsigned long long)(pc - exe));
     else snprintf(buf, n, "%llx", (unsigned long long)pc);
 }
 
@@ -567,7 +567,7 @@ void plat_print_backtrace(void) {
         const char *s = plat_symbol(pc, &off);
         if (!s) s = rt_host_fn_name(pc, &off);
         if (s) fprintf(stderr, "  #%-2d %016llx %s+%llx\n", i, (unsigned long long)pc, s, (unsigned long long)off);
-        else fprintf(stderr, "  #%-2d %016llx liftoff+%llx\n", i, (unsigned long long)pc,
+        else fprintf(stderr, "  #%-2d %016llx reluxe+%llx\n", i, (unsigned long long)pc,
                      (unsigned long long)(pc - exe));
     }
 }

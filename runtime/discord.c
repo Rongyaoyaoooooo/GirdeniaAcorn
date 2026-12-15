@@ -38,7 +38,7 @@
 #include "rt.h"
 #include "settings.h"
 
-// Liftoff's application on Discord (discord.com/developers/applications): its name
+// Reluxe's application on Discord (discord.com/developers/applications): its name
 // is what the profile says is being played, its icon the picture (it has no Rich Presence art, so none is named).
 // LARECOMP_DISCORD_APP_ID overrides it (tests).
 #define DISCORD_APP_ID ""  // (none yet: "Not available in this build.")
@@ -294,7 +294,7 @@ static void *discord_thread(void *arg) {
     bool sent_any = false, said_missing = false, said_refused = false;
     uint64_t next_try = 0, last_send = 0;
     int nonce = 0, errors = 0;
-    long long start_ms = (long long)time(NULL) * 1000;  // (the profile's "elapsed": since Liftoff started)
+    long long start_ms = (long long)time(NULL) * 1000;  // (the profile's "elapsed": since Reluxe started)
     for (;;) {
         uint64_t now = plat_now_ns();
         if (!*id || !g_settings.discord) {
@@ -397,7 +397,7 @@ const char *discord_status_text(void) {
     switch (g_state) {
     case ST_CONNECTED: return "Shown on your Discord profile now.";
     case ST_LOOKING: return "Discord isn't running on this computer: it's shown once Discord starts.";
-    case ST_REFUSED: return "The Discord app turned Liftoff away (the log has its reason).";
+    case ST_REFUSED: return "The Discord app turned Reluxe away (the log has its reason).";
     case ST_NO_APP_ID: return "Not available in this build.";
     case ST_TEST: return "Off in test runs.";
     default: return "Off.";

@@ -53,7 +53,7 @@ void hud_frame(void) {  // (a picture is done: gvk_wide.c wide_frame)
         if (!g_all[i].screen || g_all[i].drawn != g_frame) continue;
         const char *n = g_all[i].name;
         if (!strncmp(n, "play", 4) ? strcmp(n, "play_day") != 0 : !strcmp(n, "orima") || !strncmp(n, "challenge_", 10)) hud = g_frame;
-        else if (title_index() == TITLE_PIKMIN1 && strncmp(n, "play", 4) && strncmp(n, "count", 5) && strncmp(n, "sund", 4)) other = g_frame;
+        else if (false && strncmp(n, "play", 4) && strncmp(n, "count", 5) && strncmp(n, "sund", 4)) other = g_frame;
     }
     g_play = hud && g_frame - hud < 6 && !(other && g_frame - other < 6);
     g_frame++;

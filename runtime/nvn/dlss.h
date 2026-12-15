@@ -1,6 +1,6 @@
 // NVIDIA DLSS (Video tab -> Upscaler). The NGX SDK is NVIDIA's and its license doesn't allow shipping it under this
 // project's, so it is not in this repository, and the code that calls it is built on its own (nvn/ngx/dlss_ngx.cpp):
-// - Windows: NVIDIA's static library is MSVC-only, so that code is a small DLL, liftoff_ngx.dll
+// - Windows: NVIDIA's static library is MSVC-only, so that code is a small DLL, reluxe_ngx.dll
 //   (tools/build_ngx_bridge_windows.bat, needs Visual Studio Build Tools and a clone of github.com/NVIDIA/DLSS).
 //   The executable loads it if it sits next to it (nvn/vulkan/dlss.cpp); without it the menu doesn't offer DLSS.
 //   nvngx_dlss.dll (from the SDK's lib/Windows_x86_64/rel) goes next to the executable too.
@@ -10,7 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #if defined(DLSS_BRIDGE_DLL) && defined(_WIN32)
-#define DLSS_API __declspec(dllexport)  // (building liftoff_ngx.dll)
+#define DLSS_API __declspec(dllexport)  // (building reluxe_ngx.dll)
 #else
 #define DLSS_API
 #endif

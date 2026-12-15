@@ -1,4 +1,4 @@
-// Nintendo's Hagi library, which Pikmin 1 and 2 are built on: what Liftoff changes in it. Its "Flipper" draws the
+// Nintendo's Hagi library, which Pikmin 1 and 2 are built on: what Reluxe changes in it. Its "Flipper" draws the
 // GameCube's 640-wide frame buffer (the EFB) a whole number of times larger - hagi.config's Nx.Gpu.Console.Upscale, 3 on
 // a docked Switch (1920 wide), 2 in handheld - with every texture the game copies out of it at that size too, and fits
 // the picture to the screen's 1920 x 1080. It takes a new factor and screen size while the game runs: that's how it

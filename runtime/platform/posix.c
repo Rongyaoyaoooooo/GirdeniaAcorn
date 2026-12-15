@@ -22,13 +22,13 @@
 #include "posix.h"
 
 // ---- log
-// The session log (runtime/log.c): user/logs/liftoff_<date>_<time>.log in the data folder, the newest 10 kept,
-// whether Liftoff was started from a desktop, Steam or a terminal (which still gets every line). The folder is
+// The session log (runtime/log.c): user/logs/reluxe_<date>_<time>.log in the data folder, the newest 10 kept,
+// whether Reluxe was started from a desktop, Steam or a terminal (which still gets every line). The folder is
 // chosen as runtime/paths.c does (rt_paths_init runs later): LARECOMP_DATA_ROOT, the starting folder when it has
 // extracted/ (a source checkout, or game files set up next to the AppImage), else data_dir. (Until 2026-12-08 the
 // program's own folder in that second case: inside an AppImage that is its read-only mount, so a game folder next to
-// the AppImage got no log at all - issue #3.) (Until 2026-11-29: liftoff.log there, written only without a
-// terminal, and liftoff.previous.log the run before - both join the others at the first start.)
+// the AppImage got no log at all - issue #3.) (Until 2026-11-29: reluxe.log there, written only without a
+// terminal, and reluxe.previous.log the run before - both join the others at the first start.)
 const char *plat_log_path(void) { return log_path(); }
 
 void posix_log_to_file(const char *data_dir) {
@@ -50,7 +50,7 @@ void plat_fatal_notice(void) {
     const char *path = log_path();
     if (!path[0] || log_stderr_elsewhere()) return;  // (a terminal shows it)
     fflush(stderr);
-    char text[1200] = "Liftoff stopped because of an error.";
+    char text[1200] = "Reluxe stopped because of an error.";
     FILE *f = fopen(path, "rb");
     if (f) {
         static char tail[16384];
@@ -66,11 +66,11 @@ void plat_fatal_notice(void) {
         if (line) {
             char *end = strchr(line, '\n');
             if (end) *end = 0;
-            snprintf(text, sizeof text, "Liftoff stopped because of an error:\n\n%.600s", line);
+            snprintf(text, sizeof text, "Reluxe stopped because of an error:\n\n%.600s", line);
 #ifdef __linux__
             if (strstr(line, "Vulkan") || strstr(line, "VK_") || strstr(line, "vk")) {
                 size_t l = strlen(text);
-                snprintf(text + l, sizeof text - l, "\n\nLiftoff needs a graphics driver with Vulkan 1.3 (Mesa "
+                snprintf(text + l, sizeof text - l, "\n\nReluxe needs a graphics driver with Vulkan 1.3 (Mesa "
                          "RADV / ANV, or NVIDIA's): update your distribution's graphics drivers.");
             }
 #endif
@@ -78,7 +78,7 @@ void plat_fatal_notice(void) {
     }
     size_t l = strlen(text);
     snprintf(text + l, sizeof text - l, "\n\nDetails: %s", path);
-    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Liftoff", text, NULL);
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Reluxe", text, NULL);
 }
 
 // ---- process

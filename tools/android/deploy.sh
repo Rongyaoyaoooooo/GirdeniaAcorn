@@ -1,19 +1,19 @@
 #!/bin/bash
 # tools/android/deploy.sh [game folder] [--no-game] [--launch] [--log]: puts the APK, the game code library and the
 # game files on the Android device (or emulator) adb sees, in the app's folder on the shared storage
-# (/sdcard/Android/data/io.github.liftoff/files: the data root, runtime/platform/linux.c), as the start screen's
+# (/sdcard/Android/data/io.github.reluxe/files: the data root, runtime/platform/linux.c), as the start screen's
 # setup does on a PC:
 #   extracted/exefs, extracted/romfs   from the game folder: a folder holding exefs and romfs - by default this
 #                                      checkout's private/game, or the PC / Mac / Linux version's own extracted/
-#   extracted/liftoffgame.so(.id)        the game code library: next to this script (a test kit), else
-#                                      make PLATFORM=android build/android/build/liftoffgame.so
-# The APK: next to this script, else the newest build/android/Liftoff-*-android.apk (tools/android/apk.sh).
+#   extracted/reluxegame.so(.id)        the game code library: next to this script (a test kit), else
+#                                      make PLATFORM=android build/android/build/reluxegame.so
+# The APK: next to this script, else the newest build/android/Reluxe-*-android.apk (tools/android/apk.sh).
 # --no-game: the APK and library only (adb push skips unchanged files anyway). --launch: start the app; --log: then
-# follow the runtime's log (liftoff.log) and the app's logcat, and save both next to this script.
+# follow the runtime's log (reluxe.log) and the app's logcat, and save both next to this script.
 # bash 3.2 (macOS) compatible.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
-PKG=io.github.liftoff
+PKG=io.github.reluxe
 ROOT=/sdcard/Android/data/$PKG/files
 GAME= NOGAME= LAUNCH= LOG=
 for a in "$@"; do case $a in --no-game) NOGAME=1 ;; --launch) LAUNCH=1 ;; --log) LAUNCH=1 LOG=1 ;; *) GAME=$a ;; esac; done
@@ -27,18 +27,18 @@ ADB=${ADB:-$(first ${REPO:+"$REPO/build/android/sdk/platform-tools/adb"} ${REPO:
 [ -n "$ADB" ] || { echo "adb not found: install Android Studio (or the SDK platform-tools), or set ADB=<path>"; exit 1; }
 "$ADB" get-state >/dev/null 2>&1 || { echo "no Android device or emulator running ($ADB devices)"; exit 1; }
 
-APK=$(first "$(ls -t "$HERE"/Liftoff-*-android.apk 2>/dev/null | head -1)" \
-    ${REPO:+"$(ls -t "$REPO"/build/android/Liftoff-*-android.apk 2>/dev/null | head -1)"})
-[ -n "$APK" ] || { echo "no Liftoff-*-android.apk (tools/android/apk.sh)"; exit 1; }
-LIB=$(first "$HERE/liftoffgame.so")
+APK=$(first "$(ls -t "$HERE"/Reluxe-*-android.apk 2>/dev/null | head -1)" \
+    ${REPO:+"$(ls -t "$REPO"/build/android/Reluxe-*-android.apk 2>/dev/null | head -1)"})
+[ -n "$APK" ] || { echo "no Reluxe-*-android.apk (tools/android/apk.sh)"; exit 1; }
+LIB=$(first "$HERE/reluxegame.so")
 if [ -z "$LIB" ] && [ -n "$REPO" ]; then
-    (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/liftoffgame.so)
-    LIB=$REPO/build/android/build/liftoffgame.so
+    (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/reluxegame.so)
+    LIB=$REPO/build/android/build/reluxegame.so
 fi
-[ -n "$LIB" ] && [ -f "$LIB.id" ] || { echo "no game code library (liftoffgame.so + liftoffgame.so.id)"; exit 1; }
+[ -n "$LIB" ] && [ -f "$LIB.id" ] || { echo "no game code library (reluxegame.so + reluxegame.so.id)"; exit 1; }
 if [ -z "$GAME" ]; then
-    GAME=$(first ${REPO:+"$REPO/private/game"} "$HOME/Library/Application Support/io.github.liftoff/extracted" \
-        "${XDG_DATA_HOME:-$HOME/.local/share}/liftoff/extracted")
+    GAME=$(first ${REPO:+"$REPO/private/game"} "$HOME/Library/Application Support/io.github.reluxe/extracted" \
+        "${XDG_DATA_HOME:-$HOME/.local/share}/reluxe/extracted")
 fi
 
 echo "installing $(basename "$APK")"
@@ -60,11 +60,11 @@ if [ -n "$LAUNCH" ]; then
     echo "started"
 fi
 if [ -n "$LOG" ]; then
-    echo "following the log for 60 s (saved as liftoff.log and logcat.txt next to this script)"
+    echo "following the log for 60 s (saved as reluxe.log and logcat.txt next to this script)"
     sleep 60
-    "$ADB" shell cat "$ROOT/liftoff.log" > "$HERE/liftoff.log" 2>/dev/null || true
+    "$ADB" shell cat "$ROOT/reluxe.log" > "$HERE/reluxe.log" 2>/dev/null || true
     "$ADB" logcat -d > "$HERE/logcat.txt" 2>/dev/null || true
-    tail -30 "$HERE/liftoff.log"
+    tail -30 "$HERE/reluxe.log"
     echo "--- logcat (errors) ---"
     grep -E " [EF] |FATAL|SIGSEGV|libc  |DEBUG   " "$HERE/logcat.txt" | tail -30 || true
 fi

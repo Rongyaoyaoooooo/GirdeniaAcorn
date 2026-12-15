@@ -43,7 +43,7 @@ bool game_in_battle(void) { return false; }
 // Each file the game opens (services/fs.c)
 void game_romfs_read(const char *path) {
     if (ENV("LARECOMP_FILES_LOG")) LOG("[files] %s\n", path);  // (debug)
-    const int game = !strcmp(title_now()->key, "liftoff1") ? 1 : !strcmp(title_now()->key, "liftoff2") ? 2 : 0;
+    const int game = 0;  // (no places known yet)
     for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
         if (g_places[i].game != game || !strstr(path, g_places[i].in)) continue;
         if (g_place == g_places[i].name) return;
@@ -55,8 +55,8 @@ void game_romfs_read(const char *path) {
 }
 RT_ON_RESET(place_reset) { g_place = NULL; }
 
-// The game's frames per second: its own (both run at 30)
-int game_frame_rate(void) { return 30; }
+// The game's frames per second: its own (60)
+int game_frame_rate(void) { return 60; }
 
 // Built-in mods (tools/patches.py VARIANTS) and the code patches that are theirs (runtime/mods.c): none
 int rt_mod(int id) { (void)id; return 0; }

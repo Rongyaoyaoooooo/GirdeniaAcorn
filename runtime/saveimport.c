@@ -63,7 +63,7 @@ static bool is_dir(const char *p) {
 static bool skipped(const char *name) {  // (not the game's files)
     size_t l = strlen(name);
     return !strcmp(name, ".") || !strcmp(name, "..") || !strcmp(name, ".yuzu_save_size") ||
-           (l > 8 && !strcmp(name + l - 8, ".pending"));  // (Liftoff's: a save in progress, never committed)
+           (l > 8 && !strcmp(name + l - 8, ".pending"));  // (Reluxe's: a save in progress, never committed)
 }
 
 typedef struct { int files; unsigned long long bytes; long long mtime; } Stats;

@@ -792,6 +792,79 @@ static Service *open_romfs_storage(void) {
     return service_new("IStorage(romfs)", storage, st);
 }
 
+// ------------------------------------------------------------------ system data the player doesn't have
+// A game that mounts one of the console's system data archives gets a stand-in, built here as a RomFS image in
+// memory: one folder of small files. New Super Mario Bros. U Deluxe mounts the Mii models (0100000000000802) as it
+// starts and stops (an SDK assertion) when it can't; Switch emulators serve the same stand-in, each file only its
+// format's header.
+typedef struct { const char *name; const uint8_t *data; uint32_t size; } MemFile;
+typedef struct { uint8_t *img; uint64_t size; } MemStorage;
+
+static uint8_t *romfs_mem_image(const MemFile *f, int n, uint64_t *size_out) {
+    enum { DATA = 0x200 };
+    uint64_t data = 0;
+    for (int i = 0; i < n; i++) data = (data + f[i].size + 15) & ~15ull;
+    uint32_t dir_meta = 0x18, file_meta = 0;
+    for (int i = 0; i < n; i++) file_meta += 0x20 + ((uint32_t)strlen(f[i].name) + 3) / 4 * 4;
+    uint64_t dh = DATA + data, dm = dh + 4, fh = dm + dir_meta, fm = fh + 4ull * (uint32_t)n;
+    uint64_t size = fm + file_meta;
+    uint8_t *img = calloc(1, size);
+    uint64_t hdr[10] = {0x50, dh, 4, dm, dir_meta, fh, 4ull * (uint32_t)n, fm, file_meta, DATA};
+    memcpy(img, hdr, sizeof hdr);
+    uint32_t *dhash = (uint32_t *)(img + dh), *fhash = (uint32_t *)(img + fh);
+    *dhash = 0;  // (the root: its entry at 0, hash of (0, ""))
+    uint32_t root[6] = {0, 0xFFFFFFFFu, 0xFFFFFFFFu, n ? 0u : 0xFFFFFFFFu, 0xFFFFFFFFu, 0};
+    memcpy(img + dm, root, sizeof root);
+    for (int i = 0; i < n; i++) fhash[i] = 0xFFFFFFFFu;
+    uint64_t at = 0;
+    uint32_t off = 0;
+    for (int i = 0; i < n; i++) {
+        uint32_t len = (uint32_t)strlen(f[i].name), entry = 0x20 + (len + 3) / 4 * 4;
+        memcpy(img + DATA + at, f[i].data, f[i].size);
+        uint8_t *e = img + fm + off;
+        uint32_t sib = i + 1 < n ? off + entry : 0xFFFFFFFFu, b = romfs_hash(0, f[i].name, len) % (uint32_t)n;
+        memcpy(e, (uint32_t[2]){0, sib}, 8);
+        memcpy(e + 8, (uint64_t[2]){at, f[i].size}, 16);
+        memcpy(e + 0x18, (uint32_t[2]){fhash[b], len}, 8);
+        memcpy(e + 0x20, f[i].name, len);
+        fhash[b] = off;
+        off += entry;
+        at = (at + f[i].size + 15) & ~15ull;
+    }
+    *size_out = size;
+    return img;
+}
+
+static void mem_storage(Service *s, IpcReq *req, IpcResp *resp) {
+    MemStorage *st = s->state;
+    switch (req->cmd) {
+    case 0: {  // Read(offset, size) -> B buffer
+        uint64_t off = IN(uint64_t, 0), size = IN(uint64_t, 8);
+        IpcBuf *b = out_buf(req, 0);
+        if (!b) { resp->result = MAKE_RESULT(2, 6001); break; }
+        if (size > b->size) size = b->size;
+        memset((void *)(uintptr_t)b->addr, 0, size);
+        if (off < st->size) memcpy((void *)(uintptr_t)b->addr, st->img + off, size < st->size - off ? size : st->size - off);
+        break;
+    }
+    case 4: OUT(uint64_t, 0) = st->size; resp_size(resp, 8); break;  // GetSize
+    default: LOG("[fs] IStorage(system data) cmd %u (ok)\n", req->cmd);
+    }
+}
+
+static Service *open_system_data(uint64_t id) {
+    static const uint8_t nftr[16] = {'N', 'F', 'T', 'R', 1}, nfsr[16] = {'N', 'F', 'S', 'R', 1};
+    static const MemFile mii[] = {
+        {"NXTextureLowLinear.dat", nftr, 16}, {"NXTextureLowSRGB.dat", nftr, 16}, {"NXTextureMidLinear.dat", nftr, 16},
+        {"NXTextureMidSRGB.dat", nftr, 16},   {"ShapeHigh.dat", nfsr, 16},        {"ShapeMid.dat", nfsr, 16},
+    };
+    if (id != 0x0100000000000802ull) return NULL;  // (the Mii models)
+    MemStorage *st = calloc(1, sizeof *st);
+    st->img = romfs_mem_image(mii, (int)(sizeof mii / sizeof *mii), &st->size);
+    LOG("[fs] system data %016llx: a stand-in (%d files)\n", (unsigned long long)id, (int)(sizeof mii / sizeof *mii));
+    return service_new("IStorage(system data)", mem_storage, st);
+}
+
 // ------------------------------------------------------------------ host-directory filesystem
 // Saves are all-or-nothing, as on the Switch (its save storage commits a mount's changes at once): a save file opened
 // for writing works on a copy, <file>.pending, which the game's Commit syncs and renames over the file in one step. A
@@ -1253,10 +1326,13 @@ SERVICE("fsp-srv", fsp_srv) {
         break;
     }
     case 200: ipc_return_object(resp, open_romfs_storage()); break;  // OpenDataStorageByCurrentProcess
-    case 202:  // OpenDataStorageByDataId (system data archives)
+    case 202: {  // OpenDataStorageByDataId (system data archives)
+        Service *sd = open_system_data(IN(uint64_t, 8));
+        if (sd) { ipc_return_object(resp, sd); break; }
         LOG("[fs] OpenDataStorageByDataId %llx (not available)\n", IN(uint64_t, 8));
         resp->result = MAKE_RESULT(2, 1001);
         break;
+    }
     case 1005: OUT(uint32_t, 0) = 0; resp_size(resp, 4); break;  // GetGlobalAccessLogMode
     case 1003: case 1004: case 1006: break;
     case 1011: memset(resp->data, 0, 0x10); resp_size(resp, 0x10); break;

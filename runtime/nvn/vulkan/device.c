@@ -1076,7 +1076,15 @@ void backend_represent(void) {
 
 void backend_present(NvnTexture *t) {
     extern bool fg_present(NvnTexture *t);  // frames.c: shown by its presenter, with pictures in between (else here)
-    if (!fg_present(t)) backend_present_window(t);
+    if (!fg_present(t)) {
+        typedef struct WorldImg WorldImg;
+        extern WorldImg *vk_world_new(void);
+        extern void vk_world_attach(TexBackend *b, WorldImg *to);  // (exec.c: HDR, the world without the HUD)
+        static WorldImg *world;
+        if (!world) world = vk_world_new();
+        vk_world_attach(vk_tex(t, true), world);
+        backend_present_window(t);
+    }
     backend_game_frame(t);
 }
 

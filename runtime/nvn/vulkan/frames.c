@@ -33,11 +33,17 @@ void backend_present_window(NvnTexture *t);  // device.c: the window's part of b
 void renderer_submit(void);
 
 // ------------------------------------------------------------------ images, and the thread that shows them
+typedef struct WorldImg WorldImg;
+WorldImg *vk_world_new(void);
+void vk_world_attach(TexBackend *b, WorldImg *to);  // exec.c: HDR, the world without the HUD
+void vk_world_free(WorldImg *w);
+
 typedef struct {
     VkImage image;
     VmaAllocation mem;
     NvnTexture tex;
     TexBackend back;
+    WorldImg *world;
     bool busy;      // being drawn, or waiting to be shown
     uint64_t seen;  // the submission that showed it last
 } Pic;
@@ -145,7 +151,8 @@ static int pic_free(VkFormat format, uint32_t w, uint32_t h) {
         vk_queue_lock();
         vkDeviceWaitIdle(g_vk.dev);
         vk_queue_unlock();
-        for (int i = 0; i < g_npic; i++) vk_views_forget(&g_pic[i].back), vmaDestroyImage(g_vk.vma, g_pic[i].image, g_pic[i].mem);
+        for (int i = 0; i < g_npic; i++)
+            vk_views_forget(&g_pic[i].back), vmaDestroyImage(g_vk.vma, g_pic[i].image, g_pic[i].mem), vk_world_free(g_pic[i].world);
         memset(g_pic, 0, sizeof g_pic);
         g_npic = 0;
     }
@@ -197,6 +204,8 @@ static void keep(NvnTexture *from, TexBackend *src, Pic *p) {
     vk_full_barrier(cb);
     p->tex.width = from->width, p->tex.height = from->height, p->tex.format = from->format;
     p->back.sx = src->sx, p->back.sy = src->sy, p->back.hdr = src->hdr, p->back.scalable = src->scalable;
+    if (!p->world) p->world = vk_world_new();
+    vk_world_attach(&p->back, p->world);
 }
 
 // ------------------------------------------------------------------ when

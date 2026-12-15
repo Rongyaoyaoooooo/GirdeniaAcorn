@@ -95,9 +95,13 @@ void rt_paths_init(void) {
 #ifdef _WIN32
         snprintf(root, sizeof root, "%s", g_exe_dir);
 #elif defined(__linux__)
-        // (the AppImage is read-only): $XDG_DATA_HOME/reluxe, ~/.local/share/reluxe by default
-        const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
-        if (xdg && *xdg == '/') snprintf(root, sizeof root, "%s/reluxe", xdg);
+        // portable, as on Windows: the AppImage's own folder (the image itself is read-only; its runtime names the file
+        // in $APPIMAGE), so its user/ - saves, settings, logs - and the game files sit next to it. Run any other way:
+        // $XDG_DATA_HOME/reluxe, ~/.local/share/reluxe by default
+        const char *ai = getenv("APPIMAGE"), *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+        char *cut;
+        if (ai && *ai == '/' && (snprintf(root, sizeof root, "%s", ai), cut = strrchr(root, '/')) && cut != root) *cut = 0;
+        else if (xdg && *xdg == '/') snprintf(root, sizeof root, "%s/reluxe", xdg);
         else snprintf(root, sizeof root, "%s/.local/share/reluxe", home && *home ? home : "/tmp");
 #else
         const char *home = getenv("HOME");

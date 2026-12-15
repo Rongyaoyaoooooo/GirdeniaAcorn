@@ -885,9 +885,9 @@ static void tab_gameplay_pikmin(void) {
                    "you choose Quick Save."))
         settings_save();
     if (opt_toggle("Retry after losing a life", &g_settings.retry_on_death, false,
-                   "A life lost in a course goes straight back into it, from its midway flag if you reached it, instead "
-                   "of leaving you on the map. The map shows for a moment while the course starts again; B, + or - "
-                   "then stays on the map instead. Not with your last life, and not in Boost Rush or the challenges."))
+                   "A life lost in a course goes straight back into it after the wipe - from its start, or its midway "
+                   "flag if you reached it - instead of to the map. Not with your last life, and not in Boost Rush or "
+                   "the challenges."))
         settings_save();
     opt_section("Controls");
     if (opt_toggle("Mid-air spin on the jump buttons", &g_settings.spin_midair, false,

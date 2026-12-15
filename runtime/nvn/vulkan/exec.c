@@ -1124,8 +1124,7 @@ static struct {
 uint32_t nvn_window_origin(void);
 uint32_t nvn_depth_mode(void);
 bool renderer_origin_lower_left(void) {
-    extern bool gvk_active(void);  // (a game drawing with Vulkan itself, runtime/hle/gvk.c: its rows start at the top)
-    return !gvk_active() && nvn_window_origin() == 0;
+    return nvn_window_origin() == 0;
 }
 
 // (LARECOMP_VK_PROF) called once per presented frame: frames over 50 ms (LARECOMP_HITCH_MS) are logged with where their

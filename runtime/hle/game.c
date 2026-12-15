@@ -1,6 +1,7 @@
 // What the runtime asks about the running game: the renderers' frame logs, frame pacing and the window's framing.
 // New Super Mario Bros. U Deluxe (v1.0.0) has no symbols of its own for the game's code: hooks are found by address as
 // they're worked out. Until then the answers here are the neutral ones.
+#include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -164,9 +165,31 @@ float rt_gun_view_scale(void) { return 1.0f; }
 uint64_t game_player(void) { return 0; }
 bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they need the scene's depth and motion)
 
-// The picture's shape: wider than the games' 16:9 in a window that is, unless the Video tab says otherwise
-// (runtime/hle/gvk_wide.c)
-bool widescreen_allowed(void) { return !title_now()->nvn && g_settings.aspect == ASPECT_UNLOCKED; }
+// Ultrawide (Video tab "Aspect ratio"): with a window wider than 16:9 the renderer makes the game's screen-shaped targets
+// that much wider (runtime/nvn/output_scale.c reshape) and the game's cameras see that much more to the sides. Every
+// camera's projection - the gameplay's, the backgrounds', the HUD layouts' - is set through sead's
+// PerspectiveProjection::set (main 0xb0c42c: near s0, far s1, vertical field of view s2, aspect s3), which calls
+// rt_projection_aspect32 first (tools/gen32.py HOOKS): a 16:9 aspect becomes 16:9 times the window's extra width
+// (output_scale_shape: 1 at 16:9 or with Original 16:9), the vertical field of view stays, so the view widens. Other
+// aspect ratios (pictures of their own) are left alone. LARECOMP_NO_WIDE=1: 16:9 always.
+bool widescreen_allowed(void) {
+    static int off = -1;
+    if (off < 0) off = getenv("LARECOMP_NO_WIDE") != NULL;
+    return g_settings.aspect == ASPECT_UNLOCKED && !off;
+}
+void rt_projection_aspect32(Cpu *c) {
+    extern double output_scale_shape(void);
+    uint32_t *s = (uint32_t *)c->v;  // (s0.. as 32-bit lanes)
+    float a;
+    memcpy(&a, &s[3], 4);
+    const float base = 16.0f / 9.0f;
+    if (fabsf(a - base) > 1e-4f || !widescreen_allowed()) return;
+    float shape = (float)output_scale_shape(), want = base * shape;
+    if (want == a) return;
+    memcpy(&s[3], &want, 4);
+    static float logged;
+    if (want != logged) LOG("[wide] projections 16:9 -> %.3f:1\n", want), logged = want;
+}
 
 // The NVN renderer's questions about the game's 2D (runtime/nvn/vulkan/exec.c): these games draw with Vulkan
 // themselves (runtime/hle/gvk.c), so nothing of theirs goes through it
@@ -181,7 +204,13 @@ bool game_hud_holds(float x0, float x1, float y0, float y1, float tx, float ty) 
 int game_ui_hide_parked(void) { return 0; }
 bool game_ui_menu(void) { return false; }
 float game_hud_shift(void) { return 0; }
-double game_ui_widened(void) { return 1.0; }
+// The game's 2D drawn in the window's shape by itself: its layouts' cameras are widened like the world's
+// (rt_projection_aspect32), so the renderer boxes none of it (exec.c ui_boxed)
+double game_ui_widened(void) {
+    extern double output_scale_shape(void);
+    double k = widescreen_allowed() ? output_scale_shape() : 1.0;
+    return k > 1.0 ? k : 1.0;
+}
 
 void game_hooks_init(void) {  // (each boot, after dispatch_init)
     extern void motion_hooks_init(void);  // runtime/hle/motion.c

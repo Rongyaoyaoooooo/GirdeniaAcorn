@@ -20,6 +20,15 @@ from lifter32 import (C, COND_FLAGS, COND_USES, NZCV, P, Ins, Lifter32, cond_dir
 R_ARM_ABS32, R_ARM_GLOB_DAT, R_ARM_JUMP_SLOT, R_ARM_RELATIVE = 2, 21, 22, 23
 GUEST_WINDOW = 0x7000000000
 
+# Runtime functions called at a function's start (before its first instruction; they may change its arguments), per
+# module by its build id. New Super Mario Bros. U Deluxe v1.0.0's main:
+#   0xb0c42c sead::PerspectiveProjection::set(near s0, far s1, vertical field of view s2, aspect s3): every camera's
+#            projection, the gameplay's, the backgrounds' and the HUD layouts' alike - widened for a window wider than
+#            16:9 (runtime/hle/game.c rt_projection_aspect32)
+HOOKS = {
+    'aee6dccc06d9c05b': {0xb0c42c: 'rt_projection_aspect32'},
+}
+
 
 class Nso32:
     def __init__(self, path):
@@ -90,6 +99,7 @@ class Module:
     def __init__(self, name, path, base):
         self.name, self.base = name, base
         self.nso = n = Nso32(path)
+        self.hooks = HOOKS.get(open(path, 'rb').read(0x48)[0x40:0x48].hex(), {})
         self.lo, self.hi = base + n.text[0], base + n.text[0] + n.text[1]
         self.words = struct.unpack(f'<{n.text[1] // 4}I', bytes(n.image[n.text[0]:n.text[0] + n.text[1] // 4 * 4]))
         self.L = Lifter32()
@@ -373,6 +383,8 @@ def analyze(m, entry, seen, tables, entries, live_in, flagret):
 def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_entry, flagret, live_in, live_out, noret):
     out = [f'void {fname(GUEST_WINDOW + entry)}(Cpu *restrict c) {{', f'    ENTER32({entry:#x}u);',
            '    uint32_t fN = 0, fZ = 0, fC = 0, fV = 0, fa = 0, fb = 0, fr = 0; float fx = 0, fy = 0; double dx = 0, dy = 0;']
+    if entry in m.hooks:  # (a runtime function first: HOOKS)
+        out.append(f'    {{ extern void {m.hooks[entry]}(Cpu *restrict c); {m.hooks[entry]}(c); }}')
     if live_entry & NZCV:
         out.append('    fN = c->nzcv >> 31; fZ = c->nzcv >> 30 & 1; fC = c->nzcv >> 29 & 1; fV = c->nzcv >> 28 & 1;')
     order = sorted(seen)

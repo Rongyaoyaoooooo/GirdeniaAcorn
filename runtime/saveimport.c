@@ -7,9 +7,9 @@
 //    user id at 8, type at 0x20 (1 account, 3 device) - in its ExtraData1 / ExtraData0 beside (LibHac's directory
 //    saves), or else in the save index (bis/system/save/8000000000000000/0/imkvdb.arc: "IMKV", count at 8, then
 //    "IMEN" key-size value-size key value: the attribute, then the save id). Names: system/Profiles.json.
-// A Pikmin save: Application/pikmin1.dat (or pikmin2.dat), all three Ship's Logs in it. A folder the player picks is
-// checked for it. The game reads it from the save mount's root, user/<game>/save/save_0 (runtime/services/fs.c), as the
-// emulators keep it. A Pikmin 3 Deluxe save: setting.sav and config.sav, the story's files (0gen0.sav ...) beside them.
+// A New Super Mario Bros. U Deluxe save: rp_savedata.dat, all its files in it. A folder the player picks is checked for
+// it. The game reads it from the save mount's root, user/<game>/save/save_0 (runtime/services/fs.c), as the emulators
+// keep it.
 #include "title.h"
 #include "saveimport.h"
 

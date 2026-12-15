@@ -1,11 +1,11 @@
-// The start screen's pictures (runtime/ui/launcher.mm): Reluxe's name spelled in flowers, as the games spell theirs, a
-// glass bubble per game like the ones their files are picked in, and the ground behind them.
+// The start screen's pictures (runtime/ui/launcher.mm), in the look of the game's own menus: Reluxe's name in the
+// game's lettering, the game as a "?" block on a white card, and the sky and hills behind them.
 #pragma once
 #include "imgui.h"
 
 namespace reluxe {
-// How far along a game is, as its Pikmin would be: a leaf (no game files yet), a bud (its files are there, the game
-// code isn't built for this version), a flower (ready to play)
+// How far along the game is: no game files yet (a used, brown block), its files are there but the game code isn't
+// built for this version (a "?" block, faded), ready to play (a "?" block)
 enum Stage { LEAF, BUD, FLOWER };
 
 void start();                       // (each start screen) the drawn pictures, and the start of the flowers' opening
@@ -13,16 +13,15 @@ void load_ground(int title);        // the game's title picture, read from its o
 void upload();                      // each frame: pictures read since go to the GPU
 void finish();                      // leaving the start screen: everything freed
 
-// The ground behind it all: the game's own title picture, or leaves of its season drawn here until its files are there.
-// Another title: the new one fades in over the last.
+// The sky, clouds and hills behind it all
 void backdrop(ImDrawList *dl, ImVec2 ds, int title);
-// RELUXE in flowers, centered on c, h high; returns its width
+// RELUXE in the game's lettering, centered on c, h high; returns its width
 float logo(ImDrawList *dl, ImVec2 c, float h);
-// A game's bubble with its number in it. lit: 0 - 1, how selected it is.
+// The game's card: its "?" block. lit: 0 - 1, how selected it is.
 void bubble(ImDrawList *dl, ImVec2 c, float r, int title, Stage stage, float lit);
 
-// Text as the games' menus have it: white glass, dark around the edge
+// Text as the game's menus have it: white, dark around the edge
 void glass_text(ImDrawList *dl, ImFont *font, float size, ImVec2 p, const char *t, float lit = 0, float alpha = 1);
-// A pill of glass behind a label. lit: 0 - 1.
+// A red pill behind a label, as the game's map buttons. lit: 0 - 1.
 void glass_pill(ImDrawList *dl, ImVec2 a, ImVec2 b, float lit, float k);
 }  // namespace reluxe

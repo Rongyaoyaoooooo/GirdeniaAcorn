@@ -374,21 +374,21 @@ static void style_init(void) {
     ImVec4 *c = s.Colors;
     c[ImGuiCol_WindowBg] = theme::mp_bg;  // (the menu's own window: drawn, menu_render)
     c[ImGuiCol_ChildBg] = ImVec4(0, 0, 0, 0);
-    c[ImGuiCol_PopupBg] = ImVec4(0.016f, 0.062f, 0.085f, 0.98f);
+    c[ImGuiCol_PopupBg] = ImVec4(0.97f, 0.98f, 1.0f, 0.98f);
     c[ImGuiCol_Text] = theme::mp_text;
-    c[ImGuiCol_TextDisabled] = ImVec4(0.56f, 0.68f, 0.71f, 1);
+    c[ImGuiCol_TextDisabled] = ImVec4(0.45f, 0.52f, 0.64f, 1);
     c[ImGuiCol_FrameBg] = c[ImGuiCol_Button] = c[ImGuiCol_Header] = theme::mp_fill;
     c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_ButtonHovered] = c[ImGuiCol_HeaderHovered] = theme::mp_fill_hot;
-    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = ImVec4(0.20f, 0.50f, 0.30f, 0.95f);
+    c[ImGuiCol_FrameBgActive] = c[ImGuiCol_ButtonActive] = c[ImGuiCol_HeaderActive] = ImVec4(1.0f, 0.84f, 0.25f, 0.95f);
     c[ImGuiCol_CheckMark] = theme::mp_bright;
     c[ImGuiCol_SliderGrab] = theme::mp_line;
     c[ImGuiCol_SliderGrabActive] = theme::mp_bright;
     c[ImGuiCol_NavCursor] = theme::mp_bright;
     c[ImGuiCol_Separator] = ImVec4(theme::mp_line.x, theme::mp_line.y, theme::mp_line.z, 0.45f);
     c[ImGuiCol_Border] = ImVec4(theme::mp_line.x, theme::mp_line.y, theme::mp_line.z, 0.55f);
-    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0.25f);
-    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.20f, 0.42f, 0.44f, 0.9f);
-    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.32f, 0.60f, 0.58f, 1);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.10f, 0.20f, 0.45f, 0.08f);
+    c[ImGuiCol_ScrollbarGrab] = ImVec4(0.66f, 0.73f, 0.86f, 0.9f);
+    c[ImGuiCol_ScrollbarGrabHovered] = ImVec4(1.0f, 0.84f, 0.25f, 1);
     c[ImGuiCol_ScrollbarGrabActive] = theme::mp_line;
     c[ImGuiCol_TableHeaderBg] = theme::mp_fill;
     // (tabs_body draws the tabs' shapes under ImGui's labels)
@@ -2396,7 +2396,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                 a.x += 2 * scale, b.x -= 2 * scale, b.y -= 3 * scale;
                 bool hot = lit || ImGui::IsItemHovered();
                 float cut = (b.y - a.y) * 0.32f;
-                ImVec4 fill = open ? theme::mp_fill_hot : hot ? ImVec4(0.09f, 0.27f, 0.26f, 0.90f) : theme::mp_fill;
+                ImVec4 fill = open ? theme::mp_fill_hot : hot ? ImVec4(1.0f, 0.97f, 0.84f, 0.95f) : theme::mp_fill;
                 if (!t.on) fill.w *= 0.45f;
                 tsplit.SetCurrentChannel(tdl, 0);
                 theme::chamfer_fill(tdl, a, b, cut, theme::u32(fill));

@@ -257,18 +257,10 @@ static void find_ryujinx(const char *root, const char *name, FoundSave *out, int
 }
 
 // ---- the game's save files: a save file's dataNN.bin in dir
-static bool game_save_in(const char *dir) {  // (Application/pikmin1.dat, pikmin2.dat; Pikmin 3: setting.sav, config.sav)
+static bool game_save_in(const char *dir) {  // (New Super Mario Bros. U Deluxe: rp_savedata.dat)
     struct stat st;
     char p[1300];
-    if (title_now()->a32) {
-        static const char *const names[] = {"setting.sav", "config.sav"};
-        for (int i = 0; i < 2; i++) {
-            snprintf(p, sizeof p, "%s/%s", dir, names[i]);
-            if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) return true;
-        }
-        return false;
-    }
-    snprintf(p, sizeof p, "%s/Application/%s.dat", dir, title_now()->marker);
+    snprintf(p, sizeof p, "%s/rp_savedata.dat", dir);
     return stat(p, &st) == 0 && S_ISREG(st.st_mode);
 }
 

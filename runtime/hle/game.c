@@ -1,6 +1,7 @@
 // What the runtime asks about the running game: the renderers' frame logs, frame pacing and the window's framing.
 // New Super Mario Bros. U Deluxe (v1.0.0) has no symbols of its own for the game's code: hooks are found by address as
 // they're worked out. Until then the answers here are the neutral ones.
+#include <SDL3/SDL_timer.h>
 #include <math.h>
 #include <pthread.h>
 #include <stdatomic.h>
@@ -28,7 +29,9 @@ const char *game_level_name(void) { const char *p = g_place; return p ? p : "-";
 const char *game_map_now(void) { return game_level_name(); }
 bool game_in_battle(void) { return false; }
 
+static _Atomic uint64_t g_title_ns;  // when the title screen's course was loaded (spin_switch)
 static void place_set(const char *name) {
+    if (!strcmp(name, "the title") && !g_title_ns) g_title_ns = SDL_GetTicksNS();
     const char *now = g_place;
     if (now && !strcmp(now, name)) return;
     static int k;
@@ -190,6 +193,191 @@ void rt_projection_aspect32(Cpu *c) {
     static float logged;
     if (want != logged) LOG("[wide] projections 16:9 -> %.3f:1\n", want), logged = want;
 }
+
+// ------------------------------------------------------------------ the buttons the game gets (runtime/hle/input.c)
+// The mid-air spin on the jump buttons (Deluxe's: A or B pressed again in the air spins - often by accident) is turned
+// off the game's own way: on the title screen the left stick's button held for at least three seconds while L + R
+// starts the game (Nabbit cheers); it lasts until the game is closed. With "Mid-air spin on the jump buttons" off (the
+// default), the stick's button is held for the player from the start until that L + R, and a quicker L + R waits
+// until it has been held long enough (6 s after the title's course loaded: the title takes a moment to take input).
+#define BTN_BIT(n) (1ull << (n))
+enum { GB_A = 0, GB_B, GB_X, GB_Y, GB_LSTICK, GB_RSTICK, GB_L, GB_R, GB_ZL, GB_ZR, GB_PLUS, GB_MINUS };
+static uint64_t spin_switch(uint64_t b) {
+    static int stage;  // 0 holding the stick's button, 1 L + R let through (a few frames more), 2 done
+    static int after;
+    if (stage == 2) return b;
+    if (stage == 0 && g_settings.spin_midair) { stage = 2; return b; }  // (the game's own spin, as it starts)
+    b |= BTN_BIT(GB_LSTICK);
+    uint64_t lr = BTN_BIT(GB_L) | BTN_BIT(GB_R);
+    uint64_t t0 = g_title_ns;
+    if (stage == 0 && (b & lr) == lr) {
+        if (!t0 || SDL_GetTicksNS() - t0 < 6000000000ull) return b & ~lr;  // (not yet: held back)
+        stage = 1, after = 20;
+        LOG("[input] the mid-air spin on the jump buttons turned off (the left stick's button held through the title)\n");
+    }
+    if (stage == 1) {
+        b |= lr;  // (pressed long enough to count, even if let go at once)
+        if (--after <= 0) stage = 2;
+    }
+    return b;
+}
+// ---- Pictures of the game's followed on screen: when one is drawn (runtime/nvn/vulkan: matched as it's uploaded, by
+// FNV-1a of level 0 as linear blocks - private/tools/bntx.py lists them - and noted as a draw samples it)
+// 1: Yellow Toad on the character select (PaCharacterSelector's CharaIllustYKino_00, 375 x 423 ASTC 4x4)
+static const struct { uint64_t hash; uint32_t w, h; } k_watch[] = {
+    {0x33d3081c30d1aaffull, 375, 423},
+};
+static _Atomic uint64_t g_watch_seen[1 + sizeof k_watch / sizeof *k_watch];
+bool game_texture_watch_candidate(uint32_t w, uint32_t h, uint32_t format) {
+    static int lg = -1;
+    if (lg < 0) lg = getenv("LARECOMP_LOG_WATCH") != NULL;
+    if (lg && w >= 300 && w <= 450 && h >= 300 && h <= 450) LOG("[watch] seen %ux%u f%#x\n", w, h, format);
+    if (format != 0x79 && format != 0x87) return false;  // (ASTC 4x4)
+    for (size_t i = 0; i < sizeof k_watch / sizeof *k_watch; i++) if (k_watch[i].w == w && k_watch[i].h == h) return true;
+    return false;
+}
+int game_texture_watch(uint32_t w, uint32_t h, uint32_t format, const uint8_t *lin, uint64_t size) {
+    if (!lin || !game_texture_watch_candidate(w, h, format)) return 0;
+    uint64_t f = 0xcbf29ce484222325ull;
+    for (uint64_t i = 0; i < size; i++) f = (f ^ lin[i]) * 0x100000001b3ull;
+    for (size_t i = 0; i < sizeof k_watch / sizeof *k_watch; i++)
+        if (k_watch[i].hash == f && k_watch[i].w == w) return (int)i + 1;
+    if (getenv("LARECOMP_LOG_WATCH")) LOG("[watch] %ux%u f%#x: %016llx\n", w, h, format, (unsigned long long)f);
+    return 0;
+}
+void game_texture_drawn(int id) {
+    extern uint64_t renderer_present_count(void);
+    if (id > 0 && id <= (int)(sizeof k_watch / sizeof *k_watch)) g_watch_seen[id] = renderer_present_count() + 1;
+}
+// drawn in the last few frames
+static bool watch_shown(int id) {
+    extern uint64_t renderer_present_count(void);
+    uint64_t s = g_watch_seen[id];
+    return s && renderer_present_count() + 1 - s <= 3;
+}
+
+// ---- Blue Toad: the game's character select picks him for Toad's card with L held while it's chosen. A button
+// over Yellow Toad's card does that for the player (runtime/ui/overlay: game_blue_toad_button): Y on the controller -
+// or a click on it - holds L and presses A.
+// The card in the middle: the character select's choice (0 Mario, 1 Luigi, 2 Yellow Toad, 3 Blue Toad, 4 Toadette...),
+// at +0x5ea4 in the object main + 0xca1468 points to (found by narrowing on it - LARECOMP_MEMSCAN nar -, then the
+// statics pointing near it); the cards beside it are drawn too, so the picture alone isn't enough
+#define CHAR_SEL_PTR 0xca1468u
+#define CHAR_SEL_OFF 0x5ea4u
+static int char_select_choice(void) {
+    uint32_t o = *(volatile uint32_t *)(uintptr_t)(MAIN_BASE + CHAR_SEL_PTR);
+    if (o < 0x10000000u || o >= 0xF0000000u || (o & 3)) return -1;
+    int v = (int)*(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + o + CHAR_SEL_OFF);
+    static int last = -2, lg = -1;
+    if (lg < 0) lg = getenv("LARECOMP_LOG_WATCH") != NULL;
+    if (lg && v != last) LOG("[watch] character select choice %d\n", v), last = v;
+    return v;
+}
+static _Atomic int g_blue_toad_req;
+static int bt_frames;
+bool game_blue_toad_shown(void) { return g_guest.a32 && watch_shown(1) && char_select_choice() == 2 && !bt_frames; }
+void game_blue_toad_press(void) { if (game_blue_toad_shown()) g_blue_toad_req = 1; }
+static uint64_t blue_toad(uint64_t b) {
+    static bool y_was;
+    bool y = b & BTN_BIT(GB_Y);
+    if (watch_shown(1) && char_select_choice() == 2) {
+        if (y && !y_was && !bt_frames) g_blue_toad_req = 1;
+        b &= ~BTN_BIT(GB_Y);  // (Y is the button's)
+    }
+    y_was = y;
+    if (g_blue_toad_req && !bt_frames) { g_blue_toad_req = 0, bt_frames = 30; LOG("[input] Blue Toad picked (L held, A)\n"); }
+    if (bt_frames) {
+        bt_frames--;
+        b |= BTN_BIT(GB_L);
+        if (bt_frames >= 14 && bt_frames < 22) b |= BTN_BIT(GB_A);
+    }
+    return b;
+}
+
+// ---- Courses: how each ends. The course timer (runtime/hle/cheats.c) exists only while one runs, and the first
+// player's lives drop when they die in it. A course left without a life lost (cleared, or exited from the pause
+// menu) is saved a few seconds after the map takes over (Save after every course): the map's own save, as after a
+// tower or castle (main 0xa29578, the save manager - the global at main + 0xcc6e04 - and the file's slot, its save
+// data's byte 7: the progress put in the file's slot, then written by the save thread). A life lost with lives left
+// (Retry after losing a life) goes straight back in: Mario is on that course's spot on the map, so A is pressed for
+// the player until the course starts again (from its midway flag, as the game keeps it). B, + or - cancels that.
+// Only the story's courses (worlds 1-9, New Super Luigi U): not the title screen's, Boost Rush or the challenges.
+#define SAVE_MGR_PTR 0xcc6e04u
+#define SAVE_SLOT_FN 0xa29578u
+enum { CW_NONE, CW_SAVE, CW_RETRY };
+static struct {
+    bool in, died, story;
+    int lives;
+    long since;  // frames since the course ended
+    int pending;
+} cw;
+
+static bool story_course(const char *place) {
+    return place && strstr(place, "course") && strncmp(place, "Challenges", 10) != 0;
+}
+
+static void call_save(Cpu *c) {
+    uint32_t mgr = *(volatile uint32_t *)(uintptr_t)(MAIN_BASE + SAVE_MGR_PTR);
+    if (mgr < 0x10000000u || mgr >= 0xF0000000u || (mgr & 3)) { LOG("[save] no save manager: not saved\n"); return; }
+    uint32_t data = *(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + mgr + 0x28);
+    if (data < 0x10000000u || data >= 0xF0000000u) { LOG("[save] no save data: not saved\n"); return; }
+    uint32_t slot = *(volatile uint8_t *)(uintptr_t)(GUEST_WINDOW + data + 7);
+    // (a call into the game from its own controller read: everything the read's caller may count on is put back)
+    uint64_t x[4], nzcv = c->nzcv, pc = c->pc;
+    uint32_t r[16], fpscr = c->fpscr;
+    __uint128_t v[16];
+    memcpy(x, c->x, sizeof x), memcpy(r, c->r, sizeof r), memcpy(v, c->v, sizeof v);
+    c->x[0] = mgr, c->x[1] = slot;
+    guest_call32(c, SAVE_SLOT_FN);
+    memcpy(c->x, x, sizeof x), memcpy(c->r, r, sizeof r), memcpy(c->v, v, sizeof v);
+    c->nzcv = nzcv, c->pc = pc, c->fpscr = fpscr;
+    LOG("[save] the course over: the game saved (file %u)\n", slot + 1);
+}
+
+static uint64_t course_watch(Cpu *c, uint64_t b) {
+    extern uint32_t cheats_course_timer(void);
+    extern int cheats_lives(void);
+    uint32_t tm = cheats_course_timer();
+    int lives = cheats_lives();
+    if (!cw.in && tm) {
+        cw.in = true, cw.died = false, cw.story = story_course(g_place), cw.lives = lives, cw.pending = CW_NONE;
+    } else if (cw.in && tm) {
+        if (lives >= 0 && cw.lives >= 0 && lives < cw.lives) cw.died = true;
+        if (lives >= 0) cw.lives = lives;
+    } else if (cw.in && !tm) {
+        cw.in = false, cw.since = 0;
+        static int test_save = -1;  // (test) LARECOMP_TEST_SAVE_ON_END=1: saved after any course, a life lost or not
+        if (test_save < 0) test_save = getenv("LARECOMP_TEST_SAVE_ON_END") != NULL;
+        cw.pending = test_save && cw.story ? CW_SAVE
+                   : !cw.story ? CW_NONE
+                   : cw.died ? (g_settings.retry_on_death && lives > 0 ? CW_RETRY : CW_NONE)
+                             : (g_settings.save_every_course ? CW_SAVE : CW_NONE);
+        if (cw.story)
+            LOG("[state] the course ended: %s%s\n", cw.died ? "a life lost" : "cleared or left",
+                cw.pending == CW_RETRY ? " - back into it" : cw.pending == CW_SAVE ? " - saving once the map is up" : "");
+    } else if (!cw.in && cw.pending) {
+        cw.since++;
+        if (cw.pending == CW_SAVE && cw.since >= 300) {  // (5 s: the map's own course-clear steps done)
+            cw.pending = CW_NONE;
+            call_save(c);
+        } else if (cw.pending == CW_RETRY) {
+            uint64_t cancel = BTN_BIT(GB_B) | BTN_BIT(GB_PLUS) | BTN_BIT(GB_MINUS);
+            if (b & cancel) { cw.pending = CW_NONE; LOG("[state] back into the course: canceled\n"); }
+            else if (cw.since > 900) { cw.pending = CW_NONE; LOG("[state] back into the course: the map didn't take A\n"); }
+            else if (cw.since >= 60 && (cw.since - 60) % 40 < 6) b |= BTN_BIT(GB_A);
+        }
+    }
+    if (cw.in && cw.pending == CW_RETRY) cw.pending = CW_NONE;
+    return b;
+}
+
+uint64_t game_buttons(Cpu *c, uint64_t b) {
+    if (!g_guest.a32) return b;
+    b = spin_switch(b);
+    b = blue_toad(b);
+    return course_watch(c, b);
+}
+RT_ON_RESET(course_watch_reset) { memset(&cw, 0, sizeof cw); }
 
 // The NVN renderer's questions about the game's 2D (runtime/nvn/vulkan/exec.c): these games draw with Vulkan
 // themselves (runtime/hle/gvk.c), so nothing of theirs goes through it

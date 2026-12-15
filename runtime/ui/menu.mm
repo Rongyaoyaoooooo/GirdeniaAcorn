@@ -878,6 +878,23 @@ static void tab_advanced(void) {
 // This game's own Gameplay and Cheats tabs (the ones below are Metroid Prime's: PRIME_OPTIONS)
 static void tab_gameplay_pikmin(void) {
     opt_begin("##gameplay", ImGui::GetFontSize() / 34);
+    opt_section("Saving");
+    if (opt_toggle("Save after every course", &g_settings.save_every_course, true,
+                   "The game is saved each time you finish a course and are back on the map, as it saves after a "
+                   "tower or a castle. Off: as the game has it - saved only after towers, castles and houses, or when "
+                   "you choose Quick Save."))
+        settings_save();
+    if (opt_toggle("Retry after losing a life", &g_settings.retry_on_death, false,
+                   "A life lost in a course goes straight back into it, from its midway flag if you reached it, instead "
+                   "of leaving you on the map. The map shows for a moment while the course starts again; B, + or - "
+                   "then stays on the map instead. Not with your last life, and not in Boost Rush or the challenges."))
+        settings_save();
+    opt_section("Controls");
+    if (opt_toggle("Mid-air spin on the jump buttons", &g_settings.spin_midair, false,
+                   "On: pressing A or B again in the air spins, as the game has it - easy to do by accident. Off: "
+                   "only the spin jump buttons spin (R and ZR; the Controls tab moves them).\n\nReluxe turns it off the "
+                   "game's own way on the title screen: changing it takes effect the next time Reluxe starts."))
+        settings_save();
     opt_section("Fast-forward");
     {
         // (FF_SPEED_MIN..MAX and 0, as fast as the computer goes)
@@ -2533,12 +2550,55 @@ bool menu_window_header(float scale, ImFont *title_font, const char *title) {
     return close;
 }
 
+// Over Yellow Toad's card on the character select: a button that picks Blue Toad (the game's own way - L held while
+// Toad is chosen: runtime/hle/game.c), in the card's colors - white with a blue rim, the button that does it on the
+// left (Y on a controller, its key on the keyboard). A click does it too.
+extern "C" bool game_blue_toad_shown(void);  // runtime/hle/game.c: Yellow Toad's card on the character select
+extern "C" void game_blue_toad_press(void);
+extern "C" int glyphs_last_device(void);
+static void blue_toad_button(ImGuiIO &io, float scale) {
+    char key[48];
+    if (glyphs_last_device() == 1 /* GLYPH_DEV_KEYS: runtime/glyphs.h */) snprintf(key, sizeof key, "%s", bind_key_label(g_bind_key[BIND_Y]));
+    else {
+        int fam = bind_label_family();
+        snprintf(key, sizeof key, "%s", fam == 2 ? "Triangle" : bind_pad_label(bind_pad_host(BIND_Y), fam));
+    }
+    const char *label = "Blue Toad";
+    float h = io.DisplaySize.y * 0.072f, r = h * 0.5f, pad = h * 0.32f;
+    ImFont *f = g_font_big ? g_font_big : ImGui::GetFont();
+    float fs = h * 0.52f, ks = h * 0.40f;
+    ImVec2 lt = f->CalcTextSizeA(fs, FLT_MAX, 0, label), kt = f->CalcTextSizeA(ks, FLT_MAX, 0, key);
+    float kw = fmaxf(h * 0.78f, kt.x + h * 0.36f);  // (the key's own rounded box)
+    float w = pad + kw + pad * 0.8f + lt.x + pad * 1.3f;
+    ImVec2 c(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.232f), a(c.x - w * 0.5f, c.y - r), b(c.x + w * 0.5f, c.y + r);
+    ImGui::SetNextWindowPos(a);
+    ImGui::SetNextWindowSize(ImVec2(w, h));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##bluetoad", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoNav |
+                                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleVar();
+    if (ImGui::InvisibleButton("##bt", ImVec2(w, h))) game_blue_toad_press();
+    bool hot = ImGui::IsItemHovered();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float rim = fmaxf(2.0f, h * 0.07f);
+    dl->AddRectFilled(ImVec2(a.x + rim * 0.6f, a.y + rim * 1.2f), ImVec2(b.x + rim * 0.6f, b.y + rim * 1.2f), IM_COL32(0, 0, 0, 90), r);
+    dl->AddRectFilled(a, b, IM_COL32(16, 96, 214, 255), r);  // (the blue rim: Blue Toad's)
+    dl->AddRectFilled(ImVec2(a.x + rim, a.y + rim), ImVec2(b.x - rim, b.y - rim),
+                      hot ? IM_COL32(255, 244, 196, 255) : IM_COL32(255, 255, 255, 255), r - rim);
+    ImVec2 k0(a.x + pad, c.y - h * 0.31f), k1(a.x + pad + kw, c.y + h * 0.31f);  // (the button: dark, white letter)
+    dl->AddRectFilled(k0, k1, IM_COL32(28, 32, 44, 255), h * 0.31f);
+    dl->AddText(f, ks, ImVec2((k0.x + k1.x - kt.x) * 0.5f, c.y - kt.y * 0.5f), IM_COL32(255, 255, 255, 255), key);
+    dl->AddText(f, fs, ImVec2(k1.x + pad * 0.8f, c.y - lt.y * 0.5f), IM_COL32(16, 80, 190, 255), label);
+    ImGui::End();
+}
+
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
     bool open = g_open.load();
     bool kbd = g_kbd.load() == 1;
     bool popup = achievements_popup_active(!open && !kbd);  // (one just earned: over the game, not over the menu)
-    if (!open && !kbd && !g_settings.show_fps && !popup) {
+    bool blue_toad = !open && !kbd && game_blue_toad_shown();
+    if (!open && !kbd && !g_settings.show_fps && !popup && !blue_toad) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         return;
     }
@@ -2587,6 +2647,8 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
 #endif
         ImGui::End();
     }
+
+    if (blue_toad) blue_toad_button(io, scale);
 
     if (open) {
         // dim the game behind the menu

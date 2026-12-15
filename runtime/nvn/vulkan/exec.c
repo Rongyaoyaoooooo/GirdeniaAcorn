@@ -5297,6 +5297,10 @@ static void texture_info_elem(int stage, const ShaderTexture *st_, uint32_t elem
                 memo[ms].tex = e->tex; memo[ms].vh = vh; memo[ms].frame = frame; memo[ms].gen = vk_view_gen;
                 memo[ms].type = (uint8_t)st_->type; memo[ms].has_view = e->has_view; memo[ms].view = view;
             }
+            if (e->tex->backend && ((TexBackend *)e->tex->backend)->watch) {  // (a picture runtime/hle/game.c follows)
+                extern void game_texture_drawn(int id);
+                game_texture_drawn(((TexBackend *)e->tex->backend)->watch);
+            }
             renderer_texture_scale(e->tex, &sc[0], &sc[1]);
             {   // a texture mod's image: its size over the game's, for texel lookups (texmods.c)
                 TexBackend *tb = (TexBackend *)e->tex->backend;

@@ -32,6 +32,14 @@ static uint32_t object_at(uint32_t ptr, uint32_t vt) {
     return *g32(o) == vt ? o : 0;
 }
 
+// The course timer's object (0: no course running - the title screen's own course has one too) and the first player's
+// lives (-1: no players yet): runtime/hle/game.c follows courses with them
+uint32_t cheats_course_timer(void) { return object_at(TIMER_PTR, TIMER_VT); }
+int cheats_lives(void) {
+    uint32_t pm = object_at(PLAYERS_PTR, PLAYERS_VT);
+    return pm ? (int)*g32(pm + 0x28) : -1;
+}
+
 static void cheat_used(const char *what) {
     static int said;
     if (said++ < 20) LOG("[cheat] %s\n", what);
@@ -60,7 +68,23 @@ static void timer_frame(void) {
     else kept = now;
 }
 
+// (debug) LARECOMP_LOG_SCENE=1: the course timer's object and the lives as they change
+static void scene_log(void) {
+    static int on = -1;
+    if (on < 0) on = getenv("LARECOMP_LOG_SCENE") != NULL;
+    if (!on) return;
+    static uint32_t last_tm = 1, last_raw = 1, last_lives = 1000;
+    uint32_t raw = *(volatile uint32_t *)(uintptr_t)(MAIN_BASE + TIMER_PTR), tm = object_at(TIMER_PTR, TIMER_VT);
+    uint32_t pm = object_at(PLAYERS_PTR, PLAYERS_VT), lives = pm ? *g32(pm + 0x28) : 999;
+    extern uint64_t renderer_present_count(void);
+    if (tm != last_tm || raw != last_raw || lives != last_lives)
+        LOG("[scene] frame %llu: timer global %x object %x (time %u), lives %u\n", (unsigned long long)renderer_present_count(),
+            raw, tm, tm ? *g32(tm + 0x14) >> 12 : 0, lives);
+    last_tm = tm, last_raw = raw, last_lives = lives;
+}
+
 void cheats_frame(void) {
+    scene_log();
     lives_frame();
     timer_frame();
 }

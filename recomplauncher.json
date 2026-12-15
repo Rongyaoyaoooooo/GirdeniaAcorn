@@ -267,6 +267,72 @@
       }
     },
     {
+      "id": "save_every_course",
+      "label": "Save after every course",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "save_every_course": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "save_every_course": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "save_every_course": "1"
+      }
+    },
+    {
+      "id": "retry_on_death",
+      "label": "Retry after losing a life",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "retry_on_death": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "retry_on_death": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "retry_on_death": "0"
+      }
+    },
+    {
+      "id": "spin_midair",
+      "label": "Mid-air spin on the jump buttons",
+      "group": "Gameplay",
+      "choices": [
+        {
+          "label": "Off",
+          "set": {
+            "spin_midair": "0"
+          }
+        },
+        {
+          "label": "On",
+          "set": {
+            "spin_midair": "1"
+          }
+        }
+      ],
+      "defaults": {
+        "spin_midair": "0"
+      }
+    },
+    {
       "id": "check_updates",
       "label": "Check for Reluxe updates",
       "group": "Updates",

@@ -141,7 +141,7 @@ static int row(const char *label, const std::string &value, bool changed, const 
     if (upper)
         for (char &c : t) c = (char)toupper((unsigned char)c);
     float ty = p.y + (h - fs) * 0.5f;
-    ImU32 label_col = off ? IM_COL32(112, 130, 134, 255) : theme::u32(theme::mp_text);  // (greyed out: clearly dim)
+    ImU32 label_col = off ? IM_COL32(150, 160, 178, 255) : theme::u32(theme::mp_text);  // (greyed out: clearly dim)
     dl->AddText(ImVec2(p.x + pad, ty), label_col, t.c_str());
     float right = p.x + w - pad;  // (the value's right edge)
     if (check >= 0) {  // a check box at the right end; the value (a number, say) before it
@@ -149,8 +149,8 @@ static int row(const char *label, const std::string &value, bool changed, const 
         theme::check_box(dl, ImVec2(right - s * 0.5f, p.y + h * 0.5f), s, check > 0, lit, off, g_scale);
         right -= s + fs * 0.5f;
     }
-    ImU32 value_col = off ? IM_COL32(112, 130, 134, 255) : changed ? IM_COL32(255, 255, 255, 255)
-                                                                  : IM_COL32(206, 228, 230, 255);
+    ImU32 value_col = off ? IM_COL32(150, 160, 178, 255) : changed ? IM_COL32(200, 30, 20, 255)
+                                                                  : IM_COL32(40, 60, 110, 255);
     if (arrows && !value.empty()) {  // ◀ value ▶; a click on an arrow steps
         float own = fmaxf(widest_value, ImGui::CalcTextSize(value.c_str()).x);
         g_value_widest = fmaxf(g_value_widest, own);
@@ -160,7 +160,7 @@ static int row(const char *label, const std::string &value, bool changed, const 
             if (mx >= a.left - a.gap && mx <= a.left + a.width + a.gap) step = -1;
             else if (mx >= a.right - a.gap && mx <= a.right + a.width + a.gap) step = 1;
         }
-        ImU32 arrow_col = off ? IM_COL32(112, 130, 134, 255) : lit ? theme::u32(theme::mp_bright) : theme::u32(theme::mp_line);
+        ImU32 arrow_col = off ? IM_COL32(150, 160, 178, 255) : lit ? theme::u32(theme::mp_bright) : theme::u32(theme::mp_line);
         g_arrow_rows.push_back({right, ty, value, arrow_col, value_col});
     } else if (!value.empty()) {
         dl->AddText(ImVec2(right - ImGui::CalcTextSize(value.c_str()).x, ty), value_col, value.c_str());
@@ -227,7 +227,7 @@ bool opt_radio(const char *label, bool selected, const char *desc) {
     ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
     float r = ImGui::GetFontSize() * 0.32f, cx = b.x - 16 * g_scale - r, cy = (a.y + b.y) * 0.5f;
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    ImU32 col = off ? IM_COL32(112, 130, 134, 255) : selected ? kAccent : theme::u32(theme::mp_line);
+    ImU32 col = off ? IM_COL32(150, 160, 178, 255) : selected ? kAccent : theme::u32(theme::mp_line);
     dl->AddCircle(ImVec2(cx, cy), r, col, 0, 2.0f);
     if (selected) dl->AddCircleFilled(ImVec2(cx, cy), r * 0.55f, col);
     return chosen && !selected;
@@ -284,7 +284,7 @@ void opt_end(void) {
         ImDrawList *dl = ImGui::GetWindowDrawList();
         ImVec2 a(p.x + gap, p.y + 2 * g_scale), b(p.x + avail.x - 2 * g_scale, p.y + avail.y - 2 * g_scale);
         float cut = 22 * g_scale;
-        theme::chamfer_fill(dl, a, b, cut, IM_COL32(0, 0, 0, 90));
+        theme::chamfer_fill(dl, a, b, cut, IM_COL32(232, 240, 252, 235));
         theme::dot_grid(dl, a, b, 22 * g_scale, theme::u32(theme::mp_line, 0.10f));
         theme::chamfer_line(dl, a, b, cut, theme::u32(theme::mp_line, 0.70f), 1.5f * g_scale);
         float in = 6 * g_scale;  // (a second, fainter line inside, as the game's frames)

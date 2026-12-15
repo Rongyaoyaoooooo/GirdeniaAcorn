@@ -204,8 +204,9 @@ static uint64_t capture_changed_ns, pointer_used_ns;
 static bool scripted_run(void);
 void input_mouse_frame(SDL_Window *w) {  // (the event loop, each pass)
     extern bool menu_input_captured(void);
-    // (Keyboard only: never captured - the mouse is left to point and click in menus)
-    bool want = g_settings.mouse_aim && !g_settings.keyboard_only && game_in_play() && !menu_input_captured() &&
+    // (Keyboard only: never captured - the mouse is left to point and click in menus. A game with nothing to aim -
+    // New Super Mario Bros. U Deluxe, PRIME_OPTIONS 0 - never captures it)
+    bool want = PRIME_OPTIONS && g_settings.mouse_aim && !g_settings.keyboard_only && game_in_play() && !menu_input_captured() &&
                 (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) && !scripted_run();
     uint64_t now = SDL_GetTicksNS();
     if (!pointer_used_ns) pointer_used_ns = now;

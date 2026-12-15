@@ -298,13 +298,39 @@ static uint64_t blue_toad(uint64_t b) {
 // player's lives drop when they die in it. A course left without a life lost (cleared, or exited from the pause
 // menu) is saved a few seconds after the map takes over (Save after every course): the map's own save, as after a
 // tower or castle (main 0xa29578, the save manager - the global at main + 0xcc6e04 - and the file's slot, its save
-// data's byte 7: the progress put in the file's slot, then written by the save thread). A life lost with lives left
-// (Retry after losing a life) goes straight back in: Mario is on that course's spot on the map, so A is pressed for
-// the player until the course starts again (from its midway flag, as the game keeps it). B, + or - cancels that.
+// data's byte 7: the progress put in the file's slot, then written by the save thread).
 // Only the story's courses (worlds 1-9, New Super Luigi U): not the title screen's, Boost Rush or the challenges.
+//
+// Retry after losing a life: the game changes scenes through main 0x9f6028 (the scene switcher, the scene now, a
+// request: type 2 and the next scene - its descriptor, 0x2248e8 the world map, 0x2246fc a course; the course to start
+// is the game's own record of it, the map's last choice). When every player is out of a course the game's handler for
+// that (main 0x5fa57c) asks for the map from 0x5fac9c (back at 0x5faca0); with this on, in a story course, with a
+// life to spare, it asks for the course instead, so after the wipe the course starts again: from its start, or its
+// midway flag if it was reached (as the map would start it). rt_scene_switch32 runs at the switcher's start
+// (tools/gen32.py HOOKS).
 #define SAVE_MGR_PTR 0xcc6e04u
 #define SAVE_SLOT_FN 0xa29578u
-enum { CW_NONE, CW_SAVE, CW_RETRY };
+enum { CW_NONE, CW_SAVE };
+#define SCENE_MAP 0x2248e8u
+#define SCENE_COURSE 0x2246fcu
+#define MISS_RETURN 0x5faca0u
+static bool story_course(const char *place);
+void rt_scene_switch32(Cpu *c) {
+    if (!g_guest.a32) return;
+    uint32_t *q = (uint32_t *)(uintptr_t)(GUEST_WINDOW + c->r[2]);
+    if (q[0] != 2) return;
+    uint32_t back = *(const uint32_t *)(uintptr_t)(GUEST_WINDOW + c->r[13] + 4);  // (0x9f5ff8's caller: its saved lr)
+    if (q[1] != SCENE_MAP || back != MISS_RETURN) return;
+    extern int cheats_lives(void);
+    int lives = cheats_lives();  // (not yet one less: that comes after)
+    bool story = story_course(g_place);
+    if (!g_settings.retry_on_death || !story || lives < 2) {
+        LOG("[state] a life lost: back to the map%s\n", !g_settings.retry_on_death || !story ? "" : " (the last life)");
+        return;
+    }
+    q[1] = SCENE_COURSE;  // (only the scene: this request is two words - what follows it is the handler's own)
+    LOG("[state] a life lost: straight back into the course\n");
+}
 static struct {
     bool in, died, story;
     int lives;
@@ -349,25 +375,19 @@ static uint64_t course_watch(Cpu *c, uint64_t b) {
         static int test_save = -1;  // (test) LARECOMP_TEST_SAVE_ON_END=1: saved after any course, a life lost or not
         if (test_save < 0) test_save = getenv("LARECOMP_TEST_SAVE_ON_END") != NULL;
         cw.pending = test_save && cw.story ? CW_SAVE
-                   : !cw.story ? CW_NONE
-                   : cw.died ? (g_settings.retry_on_death && lives > 0 ? CW_RETRY : CW_NONE)
-                             : (g_settings.save_every_course ? CW_SAVE : CW_NONE);
+                   : !cw.story || cw.died ? CW_NONE
+                   : g_settings.save_every_course ? CW_SAVE : CW_NONE;
         if (cw.story)
             LOG("[state] the course ended: %s%s\n", cw.died ? "a life lost" : "cleared or left",
-                cw.pending == CW_RETRY ? " - back into it" : cw.pending == CW_SAVE ? " - saving once the map is up" : "");
+                cw.pending == CW_SAVE ? " - saving once the map is up" : "");
     } else if (!cw.in && cw.pending) {
         cw.since++;
         if (cw.pending == CW_SAVE && cw.since >= 300) {  // (5 s: the map's own course-clear steps done)
             cw.pending = CW_NONE;
             call_save(c);
-        } else if (cw.pending == CW_RETRY) {
-            uint64_t cancel = BTN_BIT(GB_B) | BTN_BIT(GB_PLUS) | BTN_BIT(GB_MINUS);
-            if (b & cancel) { cw.pending = CW_NONE; LOG("[state] back into the course: canceled\n"); }
-            else if (cw.since > 900) { cw.pending = CW_NONE; LOG("[state] back into the course: the map didn't take A\n"); }
-            else if (cw.since >= 60 && (cw.since - 60) % 40 < 6) b |= BTN_BIT(GB_A);
         }
     }
-    if (cw.in && cw.pending == CW_RETRY) cw.pending = CW_NONE;
+    if (cw.in) cw.pending = CW_NONE;
     return b;
 }
 

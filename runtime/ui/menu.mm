@@ -1481,7 +1481,7 @@ static void wiimote_section(void) {
     float bw = fminf(ImGui::GetContentRegionAvail().x * 0.55f, 480 * k), bh = bw * 0.75f;
     ImVec2 o = ImGui::GetCursorScreenPos();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(o, ImVec2(o.x + bw, o.y + bh), IM_COL32(8, 12, 20, 255), 6 * k);
+    dl->AddRectFilled(o, ImVec2(o.x + bw, o.y + bh), theme::u32(theme::text), 6 * k);  // (dark: the camera's dots are white)
     dl->AddRect(o, ImVec2(o.x + bw, o.y + bh), theme::u32(theme::text_dim), 6 * k);
     for (int i = 0; i < 4; i++)  // (the camera's image mirrored sideways, as the pointer reads it: wiimote.c pointer_raw)
         if (w.dots[i].valid)
@@ -1540,14 +1540,14 @@ static void sticks_section(void) {
         ImGui::BeginGroup();
         float r = 52 * k, dz = g_settings.deadzone[i];
         ImVec2 o = ImGui::GetCursorScreenPos(), c(o.x + r, o.y + r);
-        dl->AddCircleFilled(c, r, IM_COL32(26, 8, 8, 255));
-        dl->AddCircle(c, r, theme::u32(theme::text_dim), 0, 1.5f * k);
-        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), IM_COL32(112, 72, 40, 255));
+        dl->AddCircleFilled(c, r, theme::u32(theme::panel_inner));  // (the white cards' look: runtime/ui/theme.h)
+        dl->AddCircle(c, r, theme::u32(theme::line), 0, 1.5f * k);
+        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), theme::u32(theme::frame_on, 0.55f));
         if (i == 0 && g_settings.straight_deg > 0) {  // (the straight-ahead wedges: up and down)
             float a = g_settings.straight_deg * 3.14159265f / 180;
             for (int s = -1; s <= 1; s += 2)
                 dl->AddTriangleFilled(c, ImVec2(c.x - r * sinf(a), c.y + s * r * cosf(a)),
-                                      ImVec2(c.x + r * sinf(a), c.y + s * r * cosf(a)), IM_COL32(92, 56, 34, 255));
+                                      ImVec2(c.x + r * sinf(a), c.y + s * r * cosf(a)), theme::u32(theme::frame, 1));
         }
         float m = 0;
         if (have) {
@@ -1583,8 +1583,8 @@ static void sticks_section(void) {
             g_settings.straight_deg = (int)lroundf(deg);
         if (ImGui::IsItemDeactivatedAfterEdit()) settings_save();
         hint("The left stick pushed within this angle of straight forward or back counts as dead straight (the wedges "
-             "in its picture): a stick in a round gate is rarely pushed exactly straight, so you drift off the line "
-             "he's walking. 8 to 10 degrees is about a stick gate's notch. Off: the stick as it is.");
+             "in its picture): a stick in a round gate is rarely pushed exactly straight, so a straight walk "
+             "drifts off its line. 8 to 10 degrees is about a stick gate's notch. Off: the stick as it is.");
     }
 }
 

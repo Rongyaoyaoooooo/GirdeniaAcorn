@@ -1,7 +1,6 @@
 // What the runtime asks about the running game: the renderers' frame logs, frame pacing and the window's framing.
-// Pikmin 1 and 2 (v1.1.0) have no symbols of their own for the game's code: hooks are found by address, per game, as
-// they're worked out. Until then the answers here are the neutral ones - no area name, never "in play", the game's
-// own frame rate and picture shape.
+// New Super Mario Bros. U Deluxe (v1.0.0) has no symbols of its own for the game's code: hooks are found by address as
+// they're worked out. Until then the answers here are the neutral ones.
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdio.h>
@@ -17,40 +16,44 @@
 
 int g_start_screen;  // runtime/ui/launcher.mm: the start screen is up - before the first boot nothing is loaded
 
-// Where the player is, for the logs and the Discord status: by the files the games open as they go somewhere
-typedef struct { int game; const char *in, *name; } Place;
-static const Place g_places[] = {
-    {1, "/courses/practice/", "The Impact Site"}, {1, "/courses/stage1/", "The Forest of Hope"},
-    {1, "/courses/stage2/", "The Forest Navel"}, {1, "/courses/stage3/", "The Distant Spring"},
-    {1, "/courses/laststage/", "The Final Trial"}, {1, "/cinemas/titles/", "the title"}, {1, "/cinemas/opening/", "the opening"},
-    // (a cave's layout is read as it's entered, the area around it on the way back out)
-    {2, "/caveinfo/us/tutorial_1", "Emergence Cave"}, {2, "/caveinfo/us/tutorial_2", "Subterranean Complex"},
-    {2, "/caveinfo/us/tutorial_3", "Frontier Cavern"}, {2, "/caveinfo/us/forest_1", "Hole of Beasts"},
-    {2, "/caveinfo/us/forest_2", "White Flower Garden"}, {2, "/caveinfo/us/forest_3", "Bulblax Kingdom"},
-    {2, "/caveinfo/us/forest_4", "Snagret Hole"}, {2, "/caveinfo/us/yakushima_1", "Citadel of Spiders"},
-    {2, "/caveinfo/us/yakushima_2", "Glutton's Kitchen"}, {2, "/caveinfo/us/yakushima_3", "Shower Room"},
-    {2, "/caveinfo/us/yakushima_4", "Submerged Castle"}, {2, "/caveinfo/us/last_1", "Cavern of Chaos"},
-    {2, "/caveinfo/us/last_2", "Hole of Heroes"}, {2, "/caveinfo/us/last_3", "Dream Den"},
-    {2, "/caveinfo/us/ch_", "challenge mode"}, {2, "/caveinfo/us/vs_", "2-player battle"},
-    {2, "/map/tutorial/", "Valley of Repose"}, {2, "/map/forest/", "Awakening Wood"}, {2, "/map/yakushima/", "Perplexing Pool"},
-    {2, "/map/last", "Wistful Wild"}, {2, "/map/zukan/", "the Piklopedia"}, {2, "/worldmap.szs", "the world map"}, {2, "/title.szs", "the title"},
-};
+// Where the player is, for the logs and the Discord status: by the files the game opens as it goes somewhere - a
+// level is Course/<world>-<number>.sarc (worlds 1-9 the game's, 11-19 New Super Luigi U's, 40 and up the challenges,
+// Boost Rush and Coin Battle), the title screen's own course is 1-39, the world map loads its CS_W models
+static const char *const k_worlds[10] = {"", "Acorn Plains", "Layer-Cake Desert", "Sparkling Waters", "Frosted Glacier",
+                                         "Soda Jungle", "Rock-Candy Mines", "Meringue Clouds", "Peach's Castle", "Superstar Road"};
+static char g_place_buf[2][96];
 static _Atomic(const char *) g_place;
 const char *game_level_name(void) { const char *p = g_place; return p ? p : "-"; }
 const char *game_map_now(void) { return game_level_name(); }
 bool game_in_battle(void) { return false; }
 
+static void place_set(const char *name) {
+    const char *now = g_place;
+    if (now && !strcmp(now, name)) return;
+    static int k;
+    k ^= 1;
+    snprintf(g_place_buf[k], sizeof g_place_buf[k], "%s", name);
+    g_place = g_place_buf[k];
+    extern uint64_t renderer_present_count(void);
+    LOG("[state] %s (frame %llu)\n", g_place_buf[k], (unsigned long long)renderer_present_count());
+}
+
 // Each file the game opens (services/fs.c)
 void game_romfs_read(const char *path) {
     if (ENV("LARECOMP_FILES_LOG")) LOG("[files] %s\n", path);  // (debug)
-    const int game = 0;  // (no places known yet)
-    for (size_t i = 0; i < sizeof g_places / sizeof *g_places; i++) {
-        if (g_places[i].game != game || !strstr(path, g_places[i].in)) continue;
-        if (g_place == g_places[i].name) return;
-        g_place = g_places[i].name;
-        extern uint64_t renderer_present_count(void);
-        LOG("[state] %s (frame %llu)\n", g_places[i].name, (unsigned long long)renderer_present_count());
-        return;
+    if (*path == '/') path++;
+    int w, n;
+    char name[96];
+    if (sscanf(path, "Course/%d-%d.sarc", &w, &n) == 2) {
+        if (w == 1 && n == 39) snprintf(name, sizeof name, "the title");
+        else if (w >= 1 && w <= 9) snprintf(name, sizeof name, "%s, course %d-%d", k_worlds[w], w, n);
+        else if (w >= 11 && w <= 19) snprintf(name, sizeof name, "New Super Luigi U: %s, course %d-%d", k_worlds[w - 10], w - 10, n);
+        else snprintf(name, sizeof name, "Challenges and extras, course %d-%d", w, n);
+        place_set(name);
+    } else if (!strncmp(path, "RDashRes/Course/", 16)) {
+        place_set("Boost Rush");
+    } else if (!strncmp(path, "Model/CS_W1.", 12)) {
+        place_set("the world map");
     }
 }
 RT_ON_RESET(place_reset) { g_place = NULL; }
@@ -146,29 +149,10 @@ void game_pace_present(int interval) {
     g_sim_ns += vsyncs;
 }
 
-// Hagi's assertion reporter was called (tools/patches.py): its arguments, the ones that are text as text. Most are the
-// library stopping itself; the caller's address says which check it was.
-void rt_hagi_assert(Cpu *c) {
-    static _Atomic int n;
-    if (n++ >= 50) return;
-    char line[1200];
-    int l = snprintf(line, sizeof line, "[game] Hagi assertion from %llx:", (unsigned long long)c->x[30]);
-    for (int i = 0; i < 8 && l < (int)sizeof line - 1; i++) {
-        uint64_t v = c->x[i];
-        const char *t = v >= MAIN_BASE + 0x1000 && v < SDK_BASE ? (const char *)(uintptr_t)v : NULL;  // (main's own data)
-        int k = 0;
-        while (t && k < 300 && (unsigned char)t[k] >= 0x20 && (unsigned char)t[k] < 0x7F) k++;
-        if (k >= 2 && (!t[k] || t[k] == '\n')) l += snprintf(line + l, sizeof line - (size_t)l, " \"%.*s\"", k, t);
-        else l += snprintf(line + l, sizeof line - (size_t)l, " %llx", (unsigned long long)v);
-    }
-    LOG("%s\n", line);
-}
-
 // What these games have no hooks for yet
 int rt_skip_cinematics(void) { return 0; }
 int rt_fov(void) { return g_settings.fov; }
-bool hud_in_play(void);  // wide_hud.c
-bool game_in_play(void) { return hud_in_play(); }
+bool game_in_play(void) { const char *p = g_place; return p && strstr(p, "course"); }  // (in a level)
 bool game_played_recently(uint64_t frames) { (void)frames; return false; }
 uint64_t game_screens_seen_ns(void) { return 0; }
 void game_gui_screen(int *now, int *before) { *now = *before = 0; }

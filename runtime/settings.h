@@ -151,8 +151,8 @@ typedef struct {
     bool inf_energy;     // Cheats: damage takes no energy, and the energy stays full
     bool inf_missiles;   // Cheats: missiles stay full
     bool inf_power_bombs;  // Cheats: power bombs stay full
-    bool cheat_inf_hp;     // Cheats: the captains take no damage (runtime/hle/game.c rt_cheat_hit)
-    bool cheat_stop_day;   // Cheats: the day's clock stands still (runtime/hle/game.c rt_cheat_clock1, 2)
+    bool cheat_inf_lives;  // Cheats: every player playing has 99 lives (runtime/hle/cheats.c)
+    bool cheat_stop_time;  // Cheats: the course timer stands still (runtime/hle/cheats.c)
     bool cheat_max_coins;  // Cheats (Origami King): 999,999 coins, kept
     bool cheat_inf_confetti;  // Cheats (Origami King): the confetti bag kept full
     bool cheat_inf_ring_time;  // Cheats (Origami King): the battle ring's timer stands still (game.c rt_ring_countdown)

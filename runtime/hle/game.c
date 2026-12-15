@@ -129,6 +129,8 @@ void game_pace_present(int interval) {
         LOG("[pace] frames presented by thread %x\n", t ? t->handle : 0);
     }
     atmo_cheats_frame();
+    extern void cheats_frame(void);  // runtime/hle/cheats.c: the Cheats tab's, on the game's data
+    cheats_frame();
     {   // (test) LARECOMP_MEMSCAN: runtime/hle/memscan.c
         extern void memscan_frame(uint64_t);
         extern uint64_t renderer_present_count(void);
@@ -161,40 +163,6 @@ bool game_map_screen(void) { return false; }
 float rt_gun_view_scale(void) { return 1.0f; }
 uint64_t game_player(void) { return 0; }
 bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they need the scene's depth and motion)
-
-// Cheats (Cheats tab; where the games' code asks: tools/patches.py)
-static float s_reg(const Cpu *c, int r) {
-    uint32_t b = (uint32_t)c->v[r];
-    float f;
-    memcpy(&f, &b, 4);
-    return f;
-}
-static void cheat_used(const char *what, float n) {
-    static int said;
-    if (said++ < 20) LOG("[cheat] %s (%g)\n", what, n);
-}
-int rt_cheat_hit(Cpu *c, int fixed) {  // Pikmin 1: a captain is hit for s0 (fixed: 10)
-    if (!g_settings.cheat_inf_hp) return 0;
-    cheat_used("a captain's hit not taken", fixed ? 10 : s_reg(c, 0));
-    return 1;
-}
-void rt_cheat_damage2(Cpu *c) {  // Pikmin 2: the same
-    if (!g_settings.cheat_inf_hp) return;
-    cheat_used("a captain's hit not taken", s_reg(c, 0));
-    c->v[0] = 0;
-}
-static void clock_log(uint64_t at) {  // (debug) LARECOMP_CLOCK_LOG=1: the game's time of day now and then
-    static int n;
-    if (ENV("LARECOMP_CLOCK_LOG") && n++ % 300 == 0) LOG("[clock] %.4f o'clock%s\n", *(const float *)(uintptr_t)at, g_settings.cheat_stop_day ? " (stopped)" : "");
-}
-void rt_cheat_clock1(Cpu *c) {  // Pikmin 1's clock, about to go on at s0 times its speed
-    clock_log(c->x[0] + 0x18);
-    if (g_settings.cheat_stop_day) c->v[0] = 0;
-}
-int rt_cheat_clock2(Cpu *c) {  // Pikmin 2's: stays where it is
-    clock_log(c->x[0] + 0x2ec);
-    return g_settings.cheat_stop_day;
-}
 
 // The picture's shape: wider than the games' 16:9 in a window that is, unless the Video tab says otherwise
 // (runtime/hle/gvk_wide.c)

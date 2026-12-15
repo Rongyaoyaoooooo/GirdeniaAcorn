@@ -928,13 +928,13 @@ static void cheat_files_section(void);
 static void tab_cheats_pikmin(void) {
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
     opt_section("Cheats");
-    if (opt_toggle("Captains take no damage", &g_settings.cheat_inf_hp, false,
-                   "Olimar, Louie and the President can be bitten, burned, shocked and stepped on without losing any health. "
-                   "Pikmin still can be hurt."))
+    if (opt_toggle("Infinite lives", &g_settings.cheat_inf_lives, false,
+                   "Every player has 99 lives, and keeps them: a life lost is given back at once. Saved with the game as "
+                   "the lives are."))
         settings_save();
-    if (opt_toggle("Stop the clock", &g_settings.cheat_stop_day, false,
-                   "The sun stays where it is: the day doesn't end while this is on. Turn it off again to let the day go on "
-                   "(or go back to orbit from the pause menu)."))
+    if (opt_toggle("Stop the course timer", &g_settings.cheat_stop_time, false,
+                   "The time left in a course stays where it is: it never runs out. Each course starts with its own time "
+                   "as always, which then stands still."))
         settings_save();
     cheat_files_section();
     opt_end();

@@ -15,6 +15,7 @@
 //   trace:<hex>[/<hex>...]        logs the floats there (up to 8) every frame from then on ([trace] lines)
 //   pokef:<hex address>=<float>   writes a float there
 //   mvset:<x>/<y>/<z>/<y now>     the positions mv found (whose y is y now) set to x, y, z: a teleport
+//   narr:<lo>/<hi>                the same for any value from lo to hi
 //   nar:<n> / nar8:<n>            narrowing: the first time every aligned 32-bit word (byte) of the heap holding n,
 //                                 after that those of them holding n now (a count shown on screen, as it changes)
 //   watch:<hex address>/<hex len> the functions touching those bytes from then on ([watch] lines)
@@ -122,6 +123,21 @@ static void scan_ptr(uint64_t target) {
     const Module *m = &g_modules[0];
     uint64_t lo = m->base + m->data_off, hi = m->base + m->size;
     int hits = 0;
+    if (g_guest.a32) {  // (a 32-bit game: its pointers are 32-bit offsets into the window, 4-aligned)
+        uint32_t t32 = (uint32_t)(target - GUEST_WINDOW);
+        for (uint64_t p = lo; p + 4 <= hi; p += 4) {
+            uint64_t end;
+            if ((p & 0xfff) == 0 && !readable(p, &end)) { p = end - 4; continue; }
+            uint32_t w = *(const uint32_t *)(uintptr_t)p;
+            if (w + 0x8000 >= t32 && w <= t32 + 0x100 && w >= 0x1000) {
+                if (hits++ < 32)
+                    LOG("[scan] main + %llx (%llx) -> %x (%s%x)\n", (unsigned long long)(p - m->base), (unsigned long long)(p - GUEST_WINDOW), w,
+                        w <= t32 ? "-" : "+", w <= t32 ? t32 - w : w - t32);
+            }
+        }
+        LOG("[scan] pointers to near %llx in main's data: %d\n", (unsigned long long)target, hits);
+        return;
+    }
     for (uint64_t p = lo; p + 8 <= hi; p += 8) {
         uint64_t end;
         if ((p & 0xfff) == 0 && !readable(p, &end)) { p = end - 8; continue; }
@@ -271,51 +287,59 @@ static void mover_keep(bool still, bool base) {
     LOG("[scan] movers: %zu %s\n", ncand, base ? "(where they are now)" : still ? "then stayed" : "moved the same again");
 }
 
-// nar / nar8: the words (bytes) still holding the values asked for, as offsets from the heap's start
-static uint32_t *nar_at;
+// nar / nar8: the words (bytes) still holding the values asked for: the heap's, and (a 32-bit game) the code modules'
+// data - a game's statics, its players' lives and coins among them
+static uint64_t *nar_at;
 static size_t nar_n;
 static int nar_bytes;
 
-static void narrow(int bytes, uint32_t v) {
+static uint32_t nar_hi;  // (narr: values from v to nar_hi; nar: just v)
+static void narrow_range(uint64_t lo, uint64_t hi, int bytes, uint32_t v, size_t *n, size_t *cap) {
+    for (uint64_t a = lo; a < hi && nar_at;) {
+        uint64_t end;
+        bool ok = readable(a, &end);
+        if (end > hi) end = hi;
+        if (ok)
+            for (uint64_t q = a; q + bytes <= end; q += bytes) {
+                uint32_t w = bytes == 4 ? *(const uint32_t *)(uintptr_t)q : *(const uint8_t *)(uintptr_t)q;
+                if (w < v || w > nar_hi) continue;
+                if (*n == *cap) {
+                    uint64_t *more = realloc(nar_at, (*cap *= 2) * sizeof *nar_at);
+                    if (!more) { free(nar_at), nar_at = NULL; return; }
+                    nar_at = more;
+                }
+                nar_at[(*n)++] = q;
+            }
+        a = end;
+    }
+}
+
+static void narrow(int bytes, uint32_t v, uint32_t vhi) {
+    nar_hi = vhi < v ? v : vhi;
     if (nar_at && nar_bytes != bytes) free(nar_at), nar_at = NULL;
     if (!nar_at) {
         size_t cap = 1u << 20, n = 0;
         nar_at = malloc(cap * sizeof *nar_at);
-        for (uint64_t a = HEAP_BASE; a < HEAP_BASE + HEAP_MAX && nar_at;) {
-            uint64_t end;
-            bool ok = readable(a, &end);
-            if (end > HEAP_BASE + HEAP_MAX) end = HEAP_BASE + HEAP_MAX;
-            if (ok)
-                for (uint64_t q = a; q + bytes <= end; q += bytes) {
-                    uint32_t w = bytes == 4 ? *(const uint32_t *)(uintptr_t)q : *(const uint8_t *)(uintptr_t)q;
-                    if (w != v) continue;
-                    if (n == cap) {
-                        uint32_t *more = realloc(nar_at, (cap *= 2) * sizeof *nar_at);
-                        if (!more) { free(nar_at), nar_at = NULL; break; }
-                        nar_at = more;
-                    }
-                    nar_at[n++] = (uint32_t)((q - HEAP_BASE) / bytes);
-                }
-            a = end;
-        }
+        if (g_guest.a32) narrow_range(MAIN_BASE, MAIN_BASE + 0x02E00000ull, bytes, v, &n, &cap);
+        narrow_range(HEAP_BASE, HEAP_BASE + HEAP_MAX, bytes, v, &n, &cap);
         nar_n = nar_at ? n : 0, nar_bytes = bytes;
     } else {
         size_t k = 0;
-        uint64_t lo = 0, hi = 0;  // (the region last asked about, readable or not: the offsets go up)
+        uint64_t lo = 0, hi = 0;  // (the region last asked about, readable or not: the addresses go up)
         bool ok = false;
         for (size_t i = 0; i < nar_n; i++) {
-            uint64_t q = HEAP_BASE + (uint64_t)nar_at[i] * bytes;
+            uint64_t q = nar_at[i];
             if (q < lo || q >= hi) lo = q, ok = readable(q, &hi);
             if (!ok) continue;
             uint32_t w = bytes == 4 ? *(const uint32_t *)(uintptr_t)q : *(const uint8_t *)(uintptr_t)q;
-            if (w == v) nar_at[k++] = nar_at[i];
+            if (w >= v && w <= nar_hi) nar_at[k++] = nar_at[i];
         }
         nar_n = k;
     }
-    LOG("[scan] narrowing (%d-byte) to %u: %zu left\n", bytes, v, nar_n);
+    LOG("[scan] narrowing (%d-byte) to %u..%u: %zu left\n", bytes, v, nar_hi, nar_n);
     for (size_t i = 0; i < nar_n && i < 40; i++) {
-        uint64_t q = HEAP_BASE + (uint64_t)nar_at[i] * bytes;
-        LOG("[scan]   at %llx\n", (unsigned long long)q);
+        uint64_t q = nar_at[i];
+        LOG("[scan]   at %llx%s\n", (unsigned long long)q, g_guest.a32 && q < HEAP_BASE ? " (a module's data)" : "");
         if (nar_n <= 8) dump(q & ~0x1full, 64);
     }
 }
@@ -373,11 +397,16 @@ static void run_spec(const char *spec, uint64_t frame) {
             }
             LOG("[scan] moved %d copies to %g %g %g\n", n, (double)x, (double)y, (double)z);
         }
-        else if (!strcmp(kind, "nar")) narrow(4, (uint32_t)strtoul(arg, NULL, 10));
-        else if (!strcmp(kind, "nar8")) narrow(1, (uint32_t)strtoul(arg, NULL, 10));
+        else if (!strcmp(kind, "nar")) narrow(4, (uint32_t)strtoul(arg, NULL, 10), 0);
+        else if (!strcmp(kind, "nar8")) narrow(1, (uint32_t)strtoul(arg, NULL, 10), 0);
+        else if (!strcmp(kind, "narr")) {  // narr:<lo>/<hi>: the same for a value from lo to hi (a fixed-point timer)
+            char *e;
+            uint32_t lo = (uint32_t)strtoul(arg, &e, 10), hi = *e == '/' ? (uint32_t)strtoul(e + 1, NULL, 10) : lo;
+            narrow(4, lo, hi);
+        }
         else if (!strcmp(kind, "nard")) {  // nard: each word nar left (up to 64): the bytes before it, main's pointers near
             for (size_t i = 0; i < nar_n && i < 64; i++) {
-                uint64_t q = HEAP_BASE + (uint64_t)nar_at[i] * nar_bytes, end;
+                uint64_t q = nar_at[i], end;
                 LOG("[scan] candidate %zu at %llx:\n", i, (unsigned long long)q);
                 if (readable((q - 0x100) & ~0x1full, &end)) dump((q - 0x100) & ~0x1full, 0x140);
                 scan_ptr(q);
@@ -389,7 +418,7 @@ static void run_spec(const char *spec, uint64_t frame) {
             if (strchr(arg, '/')) sscanf(arg, "%zu/%zu", &first, &n);
             else n = strtoul(arg, NULL, 10);
             for (size_t i = first; i < nar_n && i < first + n && i < first + 32; i++) {
-                uint64_t q = HEAP_BASE + (uint64_t)nar_at[i] * nar_bytes;
+                uint64_t q = nar_at[i];
                 watch_add(q, q + nar_bytes);
             }
         }

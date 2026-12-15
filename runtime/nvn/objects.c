@@ -291,6 +291,7 @@ NVN(nvnMemoryPoolInitialize) {
     RET(1);
 }
 extern _Atomic bool g_fg_spoiled;  // runtime/nvn/vulkan/exec.c: the noted frames can't be drawn again
+static void tshare_pool_gone(const NvnPool *p);
 NVN(nvnMemoryPoolFinalize) {
     NvnPool *p = HOST(NvnPool, A(0));
     g_fg_spoiled = true;  // (in-between frames: what the noted frames read from it may be gone)
@@ -300,6 +301,7 @@ NVN(nvnMemoryPoolFinalize) {
     if (nvn_live_take(p, "memory pool", A(0))) {
         if (pool_log()) LOG("[pool] finalize %llx +%llx\n", (unsigned long long)p->storage, (unsigned long long)p->size);
         backend_pool_finalized(p->storage, p->size, p->flags);
+        if (g_guest.a32) tshare_pool_gone(p);
         free(p->pages);
         free(p->cmd_shadow);  // (as the pool's own memory: the game is done with its lists)
         free(p);
@@ -565,6 +567,7 @@ static NvnTexture *texture_shared(uint64_t b) {
     size_t j = tshare_hash(key) & (g_tshare_cap - 1);
     while (g_tshare[j].t && memcmp(g_tshare[j].key, key, sizeof key)) j = (j + 1) & (g_tshare_cap - 1);
     NvnTexture *t = g_tshare[j].t;
+    if (t) t->pool = pool ? HOST(NvnPool, pool) : NULL;  // (the pool object over that memory now: an earlier one may be gone)
     if (!t) {
         t = texture_from_builder(b);
         nvn_live_add(t);
@@ -576,6 +579,16 @@ static NvnTexture *texture_shared(uint64_t b) {
     return t;
 }
 RT_ON_RESET(tshare_reset) { free(g_tshare); g_tshare = NULL; g_tshare_cap = g_tshare_n = 0; }
+// A pool finalized: the shared textures over it no longer name it (New Super Mario Bros. U Deluxe frees a level's pools
+// as it leaves; a texture array's unused slots still named textures over them, and the freed pool's bytes made one look
+// sparse - a crash reading it entering the next level). Their memory stays the game's; a texture made over the next
+// pool there names that one again (texture_shared).
+static void tshare_pool_gone(const NvnPool *p) {
+    pthread_mutex_lock(&g_tshare_lock);
+    for (size_t i = 0; i < g_tshare_cap; i++)
+        if (g_tshare[i].t && g_tshare[i].t->pool == p) g_tshare[i].t->pool = NULL;
+    pthread_mutex_unlock(&g_tshare_lock);
+}
 
 NVN(nvnTextureInitialize) {
     static int share = -1;  // (test) LARECOMP_TEX32_SHARE=0: a texture of its own each time, never freed
@@ -767,7 +780,13 @@ NVN(nvnSamplerInitialize) {
     SET_HOST(A(0), d);
     RET(1);
 }
-NVN(nvnSamplerFinalize) { free(HOST(NvnSamplerDesc, A(0))); SET_HOST(A(0), 0); }
+// (32-bit games keep copies: New Super Mario Bros. U Deluxe copies sampler objects by value and compares a copy after the
+// original is finalized - its description freed, nvnSamplerCompare read freed memory and crashed entering a level. Its
+// description stays, as a 32-bit game's textures do: a few bytes each.)
+NVN(nvnSamplerFinalize) {
+    if (!g_guest.a32) free(HOST(NvnSamplerDesc, A(0)));
+    SET_HOST(A(0), 0);
+}
 NVN(nvnSamplerSetDebugLabel) { (void)c; }
 #define SMP HOST(NvnSamplerDesc, A(0))
 NVN(nvnSamplerGetMinMagFilter) { *(uint32_t *)AP(1) = SMP->min_filter; *(uint32_t *)AP(2) = SMP->mag_filter; }

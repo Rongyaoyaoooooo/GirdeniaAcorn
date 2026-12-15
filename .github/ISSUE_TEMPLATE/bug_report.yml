@@ -24,7 +24,6 @@ body:
       label: Platform
       options:
         - Windows (the release zip)
-        - macOS, Apple Silicon (the dmg)
         - Steam Deck (the AppImage)
         - Linux desktop (the AppImage)
         - Built from source
@@ -44,9 +43,9 @@ body:
     id: where
     attributes:
       label: Where, and how to make it happen
-      description: The area (the banner names it when you enter), or the menu, battle, cutscene or start screen, and the moment. Does it happen every time? The steps to get there help a lot.
+      description: The world and course (the course's name shows as it starts), or the world map, menu, cutscene or start screen, and the moment. Story mode, New Super Luigi U, Challenges, Boost Rush or Coin Battle? Does it happen every time? The steps to get there help a lot.
       placeholder: |
-        Overlook Tower 3F, hammering the ladder switch, at 60 fps. Every time.
+        Acorn Plains-3, the second checkpoint, as the platforms start moving, at 144 fps. Every time.
     validations:
       required: true
 
@@ -57,10 +56,9 @@ body:
       description: |
         **A bug report needs the log of the play session where the problem happened.** Every start of Reluxe writes a new log, named by the date and time it started (`reluxe_2026-12-04_09-56-39.log`), and the newest 10 are kept. If you started Reluxe again after the problem, the newest log is from that later start: pick the one from the session where it happened, by its date and time. Drag it into this box.
         - **Windows**: the `user\logs` folder next to `reluxe.exe`
-        - **macOS**: `~/Library/Application Support/io.github.reluxe/user/logs`
         - **Steam Deck / Linux**: `~/.local/share/reluxe/user/logs`
 
-        It lists your build, PC and settings, each area you enter, the frame rate, and what the game was doing in a freeze or a crash. Your home folder is written as `~` (`%USERPROFILE%` on Windows), so you can attach it as it is.
+        It lists your build, PC and settings, each course you enter, the frame rate, and what the game was doing in a freeze or a crash. Your home folder is written as `~` (`%USERPROFILE%` on Windows), so you can attach it as it is.
       placeholder: "Drop reluxe_<date>_<time>.log here"
     validations:
       required: true
@@ -83,7 +81,7 @@ body:
     attributes:
       label: Before you send it
       options:
-        - label: "I set Reluxe up from my own copy of the game with its version 1.1.0 update"
+        - label: "I set Reluxe up from my own copy of New Super Mario Bros. U Deluxe (version 1.0.0)"
           required: true
         - label: The log I attached is from the play session where the problem happened, not from a later start of Reluxe (I checked its date and time)
           required: true

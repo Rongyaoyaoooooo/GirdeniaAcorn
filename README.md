@@ -1,50 +1,160 @@
 # Reluxe
 
-**Reluxe** runs *Pikmin 1* and *Pikmin 2* (Nintendo Switch, 2023) natively on a PC, as **Reluxe 1** and **Reluxe 2**: the games'
-code is statically recompiled, and their own Vulkan drawing runs on the computer's graphics driver. **Reluxe 3** (*Pikmin 3
-Deluxe*) is planned.
+[![release](https://img.shields.io/github/v/release/gminustwo/reluxe?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/reluxe/releases/latest)
+[![downloads](https://img.shields.io/github/downloads/gminustwo/reluxe/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/reluxe/releases)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-> **No game files are included.** You need your own copies, version **1.1.0** of each (the game with its update),
-> extracted: a folder holding `exefs` and `romfs`. Nothing from the games is in this repository.
+**Reluxe** runs *New Super Mario Bros. U Deluxe* (Nintendo Switch, 2019) natively on a PC. The game's code - 32-bit
+ARM - is statically recompiled to run on the computer's processor, and its NVN graphics run on Vulkan.
 
-Status (2026-12-13): both games boot and reach play (Pikmin 1: day 1 at The Impact Site; Pikmin 2: day 1 in the Valley
-of Repose), with sound, movies and saves. The start screen has a bubble for each game: its number is spelled in flowers
-when it's ready to play, in buds when its game code needs building again, in leaves until you add your own game files.
+Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature requests on
+[Discussions](https://github.com/gminustwo/reluxe/discussions/categories/feature-requests).
 
-## Building and running (Windows)
+> [!NOTE]
+> **No game files are included.** You need your own copy of New Super Mario Bros. U Deluxe for Nintendo Switch,
+> version **1.0.0** (the game never had an update), dumped from your own console. Nothing from the game is in this
+> repository or in the release downloads; the game is recompiled on your PC from your files the first time you set
+> it up.
 
-[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools. With the games in `extracted/reluxe1/` and
-`extracted/reluxe2/`:
+> [!IMPORTANT]
+> **Bug reports:**
+>
+> Use the **Bug report** form on [Issues](https://github.com/gminustwo/reluxe/issues/new/choose) and attach the log of
+> the run where the problem happened: each start writes a new one in the `user\logs` folder next to `reluxe.exe`,
+> named by its date and time (`reluxe_2026-12-14_19-30-05.log`). [Reporting a problem](#reporting-a-problem) says more.
 
-    make gen-all    # recompiles the games' code into generated/
-    make games      # the program and each game's library, in build/
-    build/reluxe.exe    # the start screen; --play --title=reluxe1 (or reluxe2) goes straight into a game
+## Features
 
-Saves are in `user/<game>/save`, settings in `user/reluxe.ini`.
+- New Super Mario Bros. U Deluxe and New Super Luigi U, Challenges, Boost Rush and Coin Battle: the whole game, as it
+  is on the Switch
+- 60, 90, 120, 144, 165 or 240 frames per second (F1 menu, Video tab: Frame rate). The game itself still runs at its
+  own 60 steps a second, so its speed, physics and timing stay the Switch's: the frames in between show the camera,
+  the characters and the HUD partway to the next step
+- Any resolution up to 8K: the whole picture is drawn at your display's resolution (Match display), or at a share
+  of it, or at a fixed height; anisotropic texture filtering; SMAA or FXAA; AMD FSR 1 when drawing below the
+  display's resolution; V-Sync off, mailbox, FIFO or FIFO relaxed
+- Any aspect ratio wider than 16:9 (21:9, 32:9): the courses, the world map and the menus show more to the sides
+  instead of black bars, and the HUD goes out to the screen's sides, not stretched (Original 16:9 is an option)
+- HDR: the bright parts of the world - the sun on the clouds, fire, lava, glints - go past paper white up to your
+  display's peak, while the HUD stays at its own white; peak, paper white and HUD brightness settings
+- Cheats tab: infinite lives (99, kept) and a course timer that stands still; Atmosphere cheat files from mods
+- Emulator mods (F1 menu, Mods tab): game file (RomFS) mods made for Ryujinx / yuzu or a modded Switch, and
+  texture mods (PNG or DDS) with a texture dump to make them from
+- Save import: the start screen lists the saves Ryujinx, yuzu, suyu, Sudachi, Citron, Eden and torzu keep on this
+  computer
+- Fast-forward (the right stick pressed in, or the key left of 1), with its speed in the Gameplay tab
+- Shaders built ahead of time, so nothing hitches the first time it's drawn
+- A start screen in the game's look; the game starts only from **Play** (or straight away with `--play`)
+- Report a bug from inside Reluxe (F1 menu: Report a bug): your answers and the log go to
+  [Issues](https://github.com/gminustwo/reluxe/issues) under your own GitHub account
+- Portable: everything it writes stays in its own folder
 
-## Texture packs
+## Requirements
 
-Pikmin 1 and 2 still draw the GameCube's textures, so packs made for the GameCube and Wii games in Dolphin work: put the
-pack's folder in `mods/` (PNG or DDS, named `tex1_...`). The Mods tab turns them on and off, can load a pack ahead of time,
-and *Dump textures* saves what the game draws to `dump/<game>/` under the names a pack uses. Where the games come with a
-sharper picture of their own, a pack's is drawn instead.
+- **Windows:** Windows 10 or 11, 64-bit
+- A graphics card with a Vulkan 1.3 driver (any current NVIDIA, AMD or Intel driver). A 64-bit x86 CPU with SSE4.2;
+  AVX2 (2013 or newer) runs the game code faster
+- 8 GB of RAM, and about 4 GB of disk once set up (the game files and the recompiled game)
+- Your own New Super Mario Bros. U Deluxe game files, version 1.0.0, **extracted**: a folder holding `exefs` and
+  `romfs` (in Ryujinx: right-click the game, Extract Data -> ExeFS, and again -> RomFS), or a
+  [`.nup`](https://github.com/a55uka/nup) file of your dump. Reluxe never asks for keys.
 
-## Button prompts
+## Getting started
 
-The buttons the games show - in menus, in messages and on their Controls page - are drawn for whatever you used last:
-Xbox, PlayStation, Switch, GameCube and Wii Remote buttons, keyboard keys or mouse buttons, after your own bindings. The
-Controls tab's *Button icons* picks one for good. In menus A or Cross confirms; in play the buttons sit where the Switch
-has them.
+### Windows
 
-## How it works
+1. Download `Reluxe-<version>-windows.zip` from [Releases](https://github.com/gminustwo/reluxe/releases) and extract
+   it somewhere you can write to (e.g. Documents or a games folder - not Program Files).
+2. Run `reluxe.exe`. The start screen asks for your game files: choose the folder that holds `exefs` and `romfs` (or
+   your `.nup` file), then **Set up**. It copies what it needs and recompiles the game on your PC. This happens once
+   and takes a few minutes. **Use all processor cores**, above **Set up** (on by default), recompiles on every core
+   of your CPU; if setup fails, or your PC freezes or restarts during it, turn it off (it's also in Settings >
+   Prelaunch).
+3. Press **Play**.
 
-- `tools/gen.py` turns each game's ARM64 code into C; `tools/patches.py` has the few instructions changed, by game.
-- `runtime/ui/reluxe_ui.mm` draws the start screen's flowers, leaves and bubbles; the grounds behind them are read from
-  your own game files.
-- `runtime/title.c` lists the games. Each has its own library; they share the SDK module's code.
-- `runtime/hle/gvk.c` is the games' Vulkan: they were built on Nintendo's Hagi library, which draws what the GameCube
-  and Wii code asks for with Vulkan, so its calls go to the computer's driver instead of being translated.
+Everything Reluxe writes - game files, saves, settings (`reluxe.ini`), logs - stays in its own folder: saves and
+logs in `user` next to `reluxe.exe`.
 
-## Credits and license
+### Updating
 
-MIT (see [LICENSE](LICENSE)). Built on OrigamiRecomp, and through it TTYDRecomp, PrimeRecomp and LAS Recomp (Peiikai).
+The start screen checks for a new version and offers it: **Update now** downloads and installs it in place - your
+shortcuts (Steam, Playnite) keep working - and Reluxe restarts by itself. Your game files, saves and settings stay; if
+the new version needs the game code built again, the start screen does that from the game files already there. The
+check only asks GitHub for the newest release; turn it off in Settings > Prelaunch (Check for updates).
+
+### Starting from a launcher (Playnite, Steam, ...)
+
+`--play` starts Reluxe without its start screen, for a game launcher's shortcut (Playnite: the game's Actions;
+Steam: Properties -> Launch Options): it builds the shaders and goes straight into the game. Until the game files are
+set up, it opens the start screen as usual.
+
+**Reluxe's own menu** (graphics, controls, audio, cheats, quitting): **F1**, or on a controller both sticks pressed
+in, or Back + Start. Fullscreen: F11 or Alt+Enter. Screenshot: F12, or a controller's Capture / Share button; they go
+in the `screenshots` folder next to the program.
+
+## Reporting a problem
+
+The quickest way is from Reluxe itself: **Report a bug** in the F1 menu (or in Settings on the start screen) asks the
+form's questions, fills in your setup, and sends the report to [Issues](https://github.com/gminustwo/reluxe/issues)
+with the log of the run you pick - this run's, or the run before's after a crash. You sign in with your GitHub account
+(a code to enter at github.com/login/device), so the report is yours: GitHub tells you of replies, and you can add
+screenshots there. In the log it sends, your home folder is written as `%USERPROFILE%`.
+
+Or open an issue on the [Issues](https://github.com/gminustwo/reluxe/issues/new/choose) page and pick **Bug report**:
+the form asks for what helps. Please check the open issues first, and report one problem per issue. What to have at
+hand:
+
+- **The version**: in the lower right corner of the start screen. A newer version may already fix it: the start
+  screen offers it.
+- **What happened and where**: the world and course (or the world map, menu, cutscene or start screen), the moment,
+  whether it happens every time, and how to get there.
+- **The log (required)**: a bug report needs the log of the run where the problem happened. Each start of Reluxe
+  writes a new log in the `user\logs` folder next to `reluxe.exe`, named by the date and time it started
+  (`reluxe_2026-12-14_19-30-05.log`), and keeps the newest 10, so starting it again doesn't overwrite the one you need:
+  attach the one from the run with the problem. Drag it into the issue. It notes your build, your PC and graphics
+  card, your settings and what you change, each course you enter, the frame rate, and how the run ended, each line
+  with the time. Nothing leaves your PC unless you attach it, and your home folder is written as `%USERPROFILE%`, so
+  your user name isn't in it.
+- **Your setup**: the controller (and whether you start Reluxe through Steam or another launcher), your display,
+  aspect ratio and frame rate, HDR, mods or a texture pack, your CPU and graphics card.
+- **A screenshot or a short video** for anything you can see.
+- **Your save** can help too: zip up the `save` folder under `user`.
+
+Ideas and feature requests go on
+[Discussions > Feature Requests](https://github.com/gminustwo/reluxe/discussions/categories/feature-requests) instead,
+where others can upvote them; if someone asked already, upvote theirs.
+
+## Building from source
+
+[docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools (MSYS2's UCRT64 clang, Python 3.12). With the game's
+files in `extracted/reluxe/` (`exefs` and `romfs`):
+
+    make gen        # the game's C code from your exefs (tools/gen32.py), about a minute
+    make -j12       # build/reluxe.exe and the game code library, build/reluxe/reluxegame.dll
+    build/reluxe.exe    # the start screen; --play goes straight into the game
+
+`generated/`, `extracted/` and `build/` stay out of the repository: they hold the game's code and data.
+
+## Credits
+
+- Reluxe is built on Liftoff, the Pikmin port (its 32-bit ARM recompiler and runtime), which comes from
+  [PrimeRecomp](https://github.com/gminustwo/primerecomp) (MIT), itself a fork of
+  [LAS Recomp](https://github.com/peiikai/LASRecomp) (MIT).
+
+## Legal
+
+Reluxe is a fan project. It is not affiliated with, endorsed by or sponsored by Nintendo. *New Super Mario Bros. U
+Deluxe*, *New Super Luigi U* and *Mario* are trademarks of Nintendo. No game files, game code, assets or fonts are
+included - not in this repository and not in release builds. You must provide your own legally obtained copy of the
+game.
+
+## License
+
+Reluxe's code - LAS Recomp's, PrimeRecomp's, Liftoff's and the changes made for New Super Mario Bros. U Deluxe - is
+open source under the [MIT License](LICENSE). Third-party components keep their own licenses: Dear ImGui (MIT), Vulkan
+Memory Allocator (MIT), SMAA (MIT), AMD FSR 1 (MIT), AMD's FSR API headers (MIT), bcdec (MIT), miniz (MIT), zstd (BSD),
+code ported from Ryujinx (MIT), the Baloo 2 font (SIL OFL 1.1), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically),
+shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD: Apache 2.0 with LLVM exceptions) and the game
+code generator helper's bundled libraries (Capstone: BSD; Unicorn: GPL 2.0 - the helper is a separate program the
+setup runs; python-lz4: BSD). The license covers Reluxe's code only - it grants nothing for Nintendo's game, which you
+must supply yourself.

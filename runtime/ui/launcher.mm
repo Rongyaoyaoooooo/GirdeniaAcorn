@@ -259,9 +259,8 @@ static void set_failure(int k, const std::string &detail = "") {
         "Game packages (NSP, XCI) can't be used: choose the folder that holds the game's extracted exefs and romfs "
         "folders, or a .nup package of the game.",
         "Make sure there's about 16 GB free and try again.",
-        "Reluxe needs the game's last version (Pikmin 1 and 2: 1.1.0, Pikmin 3 Deluxe: 1.1.3): install its update "
-        "(in Ryujinx: right-click the game, Manage "
-        "Title Updates) before extracting the game's data.",
+        "Reluxe needs New Super Mario Bros. U Deluxe version 1.0.0 (the game as it came out; it never had an update): "
+        "extract the game's data again from your copy of it (in Ryujinx: right-click the game, Extract Data).",
         "Some of the game's files are missing. Extract the game's romfs again (in Ryujinx: right-click the game, "
         "Extract Data -> RomFS) and choose that folder.",
         "Make sure there's about 2 GB free and try again. If it keeps happening, report it on GitHub.",
@@ -269,8 +268,8 @@ static void set_failure(int k, const std::string &detail = "") {
         "The game's code is in its exefs folder (main, main.npdm), extracted apart from the romfs: in Ryujinx, "
         "right-click the game, Extract Data -> ExeFS. Put the exefs and romfs folders side by side and choose either "
         "one, or the folder holding both.",
-        "The game's data is in its romfs folder (Pikmin 1 and 2: the folders data and pikmin12 inside; Pikmin 3 "
-        "Deluxe: CMCmn and USEng), extracted apart from "
+        "The game's data is in its romfs folder (the folders Course, Layout, RDashRes and others inside), "
+        "extracted apart from "
         "the exefs: in Ryujinx, right-click the game, Extract Data -> RomFS. Put the exefs and romfs folders side by "
         "side and choose either one, or the folder holding both.",
         "It may be incomplete or damaged: copy it again, or choose the folder with the game's extracted exefs and "
@@ -1432,10 +1431,10 @@ static void prelaunch_tab(float sc) {
     ImGui::Spacing();
     heading("About");
     ImGui::PushTextWrapPos(0);
-    ImGui::Text("Reluxe %s - Pikmin 1, Pikmin 2 and Pikmin 3 Deluxe, recompiled to run natively on this computer.",
+    ImGui::Text("Reluxe %s - New Super Mario Bros. U Deluxe, recompiled to run natively on this computer.",
                 &LARECOMP_VERSION[1]);
-    ImGui::TextDisabled("Built from your own copies of the games (Nintendo Switch: 1 and 2 v1.1.0, 3 Deluxe v1.1.3); "
-                        "nothing of the games is included.");
+    ImGui::TextDisabled("Built from your own copy of the game (Nintendo Switch, v1.0.0); nothing of the game is "
+                        "included.");
     ImGui::PopTextWrapPos();
 }
 

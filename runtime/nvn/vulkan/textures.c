@@ -1643,6 +1643,22 @@ upload:
     }
 }
 
+// A texture the GPU is about to write for the first time (a render target, a copy or image store destination) over
+// memory that already holds its texels: those texels are its contents, as on the console, where the GPU draws into
+// that memory. New Super Mario Bros. U Deluxe loads its common tileset once and draws its animated tiles (the ?
+// blocks, bricks, coins) into it, before anything samples it: without its texels the rest stayed black - a ? block
+// hit turned into the used block, a tile of that tileset, and vanished (user 2026-12-14). Only an image the size of
+// the memory (not one drawn at the output resolution, nor an HDR one in another format, nor a multisampled one).
+static void target_first_write(NvnTexture *t, TexBackend *b) {
+    if (b->gpu_owned || b->uploaded || b->scalable || b->hdr || t->samples > 1) return;
+    upload_texture(t, b);
+    static int log = -1;
+    if (log < 0) log = getenv("LARECOMP_LOG_TARGET_UPLOAD") != NULL;  // (debug)
+    if (log)
+        LOG("[vk] target %p @%llx %ux%u f%#x: its memory uploaded before the GPU first writes it (%s)\n", (void *)t,
+            (unsigned long long)t->addr, t->width, t->height, t->format, b->uploaded ? "done" : "not");
+}
+
 TexBackend *vk_tex(NvnTexture *t, bool for_render) {
     TexBackend *b = tex_backend_for(t, for_render);
     if (for_render && b->astc_bc7) {  // (the GPU writes into an ASTC texture: BC7 can't be - RGBA8, as before)
@@ -1653,6 +1669,7 @@ TexBackend *vk_tex(NvnTexture *t, bool for_render) {
         if (!b->gpu_owned) upload_texture(t, b);
     }
     if (b->pending_rgba) upload_pending(b);
+    if (for_render) target_first_write(t, b);
     if (for_render) b->gpu_owned = true;
     else if (!b->gpu_owned) {
         extern uint64_t prof_up_ns;
@@ -1663,7 +1680,11 @@ TexBackend *vk_tex(NvnTexture *t, bool for_render) {
     return b;
 }
 
-void renderer_mark_gpu_owned(NvnTexture *t) { tex_backend_for(t, true)->gpu_owned = true; }
+void renderer_mark_gpu_owned(NvnTexture *t) {
+    TexBackend *b = tex_backend_for(t, true);
+    target_first_write(t, b);
+    b->gpu_owned = true;
+}
 bool renderer_is_gpu_owned(NvnTexture *t) { return tex_backend(t)->gpu_owned; }
 void backend_pool_written(uint64_t addr, uint64_t size) { (void)addr; (void)size; }
 

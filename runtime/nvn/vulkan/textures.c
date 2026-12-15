@@ -1540,6 +1540,20 @@ upload:
     uint32_t levels = t->layout.levels < b->levels ? t->layout.levels : b->levels;
     if (dump_small < 0) dump_small = getenv("LARECOMP_DUMP_SMALL_TEX") ? atoi(getenv("LARECOMP_DUMP_SMALL_TEX")) : 0;
     bool dumping = dump_small && (int)t->width <= dump_small && (int)t->height <= dump_small;
+    {   // a picture the game's code follows on screen (runtime/hle/game.c: Yellow Toad's card) - its ASTC blocks, as linear rows
+        extern bool game_texture_watch_candidate(uint32_t w, uint32_t h, uint32_t format);
+        extern int game_texture_watch(uint32_t w, uint32_t h, uint32_t format, const uint8_t *lin, uint64_t size);
+        if (b->astc_bw && !linear && game_texture_watch_candidate(t->width, t->height, t->format)) {
+            LevelLayout l = tegra_level(&t->layout, 0);
+            uint64_t n = (uint64_t)l.wb * l.hb * 16;
+            uint8_t *blocks = malloc(n);
+            if (blocks) {
+                tegra_deswizzle(base + l.offset, blocks, l.wb, l.hb, 1, 16, l.block_height_log2, l.block_depth_log2);
+                b->watch = (int8_t)game_texture_watch(t->width, t->height, t->format, blocks, n);
+                free(blocks);
+            }
+        }
+    }
     if (b->astc_bw && !dumping && upload_astc_gpu(t, b, base, layers, levels, layer_size, linear)) return;
     if (b->astc_bc7) {  // (the CPU decoder writes RGBA8: this texture's image made RGBA8 again)
         b->astc_no_bc7 = true;
@@ -1583,7 +1597,9 @@ upload:
                 Fill f = {.src = src, .dst = lin, .stride = t->stride, .wb = l.wb, .hb = l.hb, .d = l.d, .bpb = fi->bpb,
                           .bhl = l.block_height_log2, .bdl = l.block_depth_log2, .row = row, .linear = linear};
                 // (read below: RGB expanded, dumped, a font's buttons, a button picture - its smaller levels too)
+                extern bool game_texture_watch_candidate(uint32_t w, uint32_t h, uint32_t format);
                 if (expand || dumping || (b->glyph_font && lv == 0) || (lv == 0 && layer == 0 && glyph_candidate(l.w, l.h, t->format)) ||
+                    (lv == 0 && layer == 0 && game_texture_watch_candidate(l.w, l.h, t->format)) ||
                     (lv > 0 && layer == 0 && b->glyph))
                     fill_run(&f);
                 else tex_fill(&f, sz);                // (the button icons' check reads only 36 x 36: filled inline)
@@ -1597,6 +1613,8 @@ upload:
             // the game's button prompt icons, drawn for the controller in use (runtime/hle/glyphs.c)
             if (lv == 0 && layer == 0 && !expand) {
                 b->glyph = (int16_t)(glyph_match(l.w, l.h, t->format, t->layout.levels, lin, sz) + 1);
+                extern int game_texture_watch(uint32_t w, uint32_t h, uint32_t format, const uint8_t *lin, uint64_t size);
+                b->watch = (int8_t)game_texture_watch(l.w, l.h, t->format, lin, sz);
                 if (b->glyph) glyph_redraw(b->glyph - 1, lin, l.w, l.h), b->glyph_gen = glyph_generation();
             } else if (lv > 0 && layer == 0 && b->glyph && !expand) {
                 glyph_redraw_level(b->glyph - 1, lv, lin, l.w, l.h);
@@ -1647,16 +1665,23 @@ upload:
 // memory that already holds its texels: those texels are its contents, as on the console, where the GPU draws into
 // that memory. New Super Mario Bros. U Deluxe loads its common tileset once and draws its animated tiles (the ?
 // blocks, bricks, coins) into it, before anything samples it: without its texels the rest stayed black - a ? block
-// hit turned into the used block, a tile of that tileset, and vanished (user 2026-12-14). Only an image the size of
-// the memory (not one drawn at the output resolution, nor an HDR one in another format, nor a multisampled one).
+// hit turned into the used block, a tile of that tileset, and vanished (user 2026-12-14). Only a texture made as an
+// image (NVN_TEXTURE_FLAGS_IMAGE, 0x4: the tileset is) and not as a compressible render target (0x8), the size of the
+// memory (not one drawn at the output resolution, nor an HDR one in another format, nor a multisampled one): the
+// game's own targets start as whatever their memory held before - the pause screen's copy of the course (1280 x 720,
+// no flags) showed that as noise.
 static void target_first_write(NvnTexture *t, TexBackend *b) {
     if (b->gpu_owned || b->uploaded || b->scalable || b->hdr || t->samples > 1) return;
+    if (!(t->flags & 0x4) || (t->flags & 0x8)) return;
+    static int off = -1;
+    if (off < 0) off = getenv("LARECOMP_NO_TARGET_UPLOAD") != NULL;  // (debug: not done)
+    if (off) return;
     upload_texture(t, b);
     static int log = -1;
     if (log < 0) log = getenv("LARECOMP_LOG_TARGET_UPLOAD") != NULL;  // (debug)
     if (log)
-        LOG("[vk] target %p @%llx %ux%u f%#x: its memory uploaded before the GPU first writes it (%s)\n", (void *)t,
-            (unsigned long long)t->addr, t->width, t->height, t->format, b->uploaded ? "done" : "not");
+        LOG("[vk] target %p @%llx %ux%u f%#x flags %#x: its memory uploaded before the GPU first writes it (%s)\n", (void *)t,
+            (unsigned long long)t->addr, t->width, t->height, t->format, t->flags, b->uploaded ? "done" : "not");
 }
 
 TexBackend *vk_tex(NvnTexture *t, bool for_render) {

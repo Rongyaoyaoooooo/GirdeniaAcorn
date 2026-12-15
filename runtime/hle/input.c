@@ -1087,6 +1087,10 @@ static void fill_state(Cpu *c) {
     if (ry > 16000) b |= 1ull << 21;
     if (rx > 16000) b |= 1ull << 22;
     if (ry < -16000) b |= 1ull << 23;
+    {   // the game's own changes to them (runtime/hle/game.c: the mid-air spin switch, ...)
+        extern uint64_t game_buttons(Cpu *c, uint64_t b);
+        if (!menu) b = game_buttons(c, b);
+    }
     *(uint64_t *)(s + 8) = b;
     {   // Skip movies (Start or A while one plays: runtime/hle/movie.c), on the buttons the game gets
         extern void movie_skip_frame(uint64_t buttons);

@@ -243,6 +243,7 @@ typedef struct TexBackend {
     bool movie;           // a movie's frames are decoded into it (runtime/hle/movie.c: renderer_upload_rgba)
     int16_t glyph;        // one of the game's button prompt icons (runtime/hle/glyphs.c): its id + 1, else 0
     int8_t glyph_font;    // a font's glyph sheets with button glyphs (glyphs.c glyph_font_match): its id + 1, else 0
+    int8_t watch;         // a picture the game's code follows on screen (runtime/hle/game.c game_texture_watch), else 0
     uint32_t glyph_gen;   // the icons' generation it was drawn for (a newer one: uploaded again)
     // texture mods (texmods.c): the image is a replacement (mod: its size over the game's in mod_sx / mod_sy, for the
     // shaders' texel lookups), or one is loading (mod_img); mod_key: the name of the data last uploaded

@@ -36,6 +36,9 @@ Settings g_settings = {
     .deadzone = {0.05f, 0.05f},
     .movie_audio = true,
     .skip_movies = true,
+    .save_every_course = true,
+    .spin_midair = false,
+    .retry_on_death = false,
     .ff_speed = 4,
     .show_fps = false,
     .frame_rate = 60,
@@ -240,6 +243,9 @@ void settings_load(void) {
             g_settings.straight_deg = atoi(val) < 0 ? 0 : atoi(val) > STRAIGHT_MAX ? STRAIGHT_MAX : atoi(val);
         else if (!strcmp(key, "movie_audio")) g_settings.movie_audio = atoi(val) != 0;
         else if (!strcmp(key, "skip_movies")) g_settings.skip_movies = atoi(val) != 0;
+        else if (!strcmp(key, "save_every_course")) g_settings.save_every_course = atoi(val) != 0;
+        else if (!strcmp(key, "spin_midair")) g_settings.spin_midair = atoi(val) != 0;
+        else if (!strcmp(key, "retry_on_death")) g_settings.retry_on_death = atoi(val) != 0;
         else if (!strcmp(key, "fast_forward_speed")) {
             int v = atoi(val);
             g_settings.ff_speed = v <= 0 ? 0 : v < FF_SPEED_MIN ? FF_SPEED_MIN : v > FF_SPEED_MAX ? FF_SPEED_MAX : v;
@@ -456,6 +462,8 @@ static void write_settings(void *o) {
     put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\n", g_settings.deadzone[0], g_settings.deadzone[1]);
     put(o, "left_stick_straight = %d\n", g_settings.straight_deg);
     put(o, "movie_audio = %d\n", g_settings.movie_audio);
+    put(o, "save_every_course = %d\nspin_midair = %d\nretry_on_death = %d\n", g_settings.save_every_course,
+        g_settings.spin_midair, g_settings.retry_on_death);
     put(o, "skip_movies = %d\nfast_forward_speed = %d\nfast_forward_toggle = %d\n", g_settings.skip_movies,
         g_settings.ff_speed, g_settings.ff_toggle);
     put(o, "show_fps = %d\n", g_settings.show_fps);

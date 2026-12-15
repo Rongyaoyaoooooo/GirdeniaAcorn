@@ -104,6 +104,11 @@ typedef struct {
                          // 0 off): walking straight in the Classic scheme, where sideways turns (issue #59)
     bool movie_audio;
     bool skip_movies;    // Gameplay: Start or A ends one of the game's movies (runtime/hle/movie.c movie_skip_frame)
+    bool spin_midair;  // Gameplay: A / B pressed again in the air spin (the game's default); off: only L / R spin
+                       // (runtime/hle/game.c spin_switch, the game's own switch on the title screen)
+    bool retry_on_death;     // Gameplay: a life lost in a course goes straight back into it (runtime/hle/game.c)
+    bool save_every_course;  // Gameplay: the game saved each time a course is finished (runtime/hle/game.c), not only
+                             // at towers, castles and Quick Save
     int ff_speed;        // Gameplay: fast-forward's speed, times the game's own (FF_SPEED_MIN..FF_SPEED_MAX); 0 = as fast
                          // as the computer goes (runtime/hle/game.c game_ff_frame)
     bool ff_toggle;      // Gameplay: a press of the fast-forward binding turns it on and the next off (else: held)

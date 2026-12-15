@@ -25,15 +25,14 @@ _Static_assert(BIND_MOUSE_LEFT == SDL_SCANCODE_COUNT, "mouse buttons follow SDL'
     SDL_GAMEPAD_BUTTON_LEFT_STICK, SDL_GAMEPAD_BUTTON_RIGHT_STICK, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, \
     SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, PADB_LTRIGGER, PADB_RTRIGGER, SDL_GAMEPAD_BUTTON_START, SDL_GAMEPAD_BUTTON_BACK, \
     SDL_GAMEPAD_BUTTON_DPAD_LEFT, SDL_GAMEPAD_BUTTON_DPAD_UP, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, SDL_GAMEPAD_BUTTON_DPAD_DOWN}
-// Pikmin 1 and 2: left click throws (A), right click calls (B), X dismisses, E the other leader (Y), C the cursor back
-// (the left stick's press), the group's direction with Left Shift (L) and the arrows, the middle button the camera back
-// (ZL), F zooms (ZR), Tab the radar (Plus), Esc the pause menu (Minus).
+// New Super Mario Bros. U Deluxe: Space and Z jump (A, B), X and Left Shift run and throw (X, Y), Q and E spin (L, R),
+// W A S D move (the left stick) and so do the arrows (the d-pad: up enters a door, down crouches), Enter pauses (Plus),
+// Tab is Minus. The mouse isn't bound in play: it points and clicks in the port's menus and its buttons on screen.
 #define DEF_KEY { \
-    BIND_MOUSE_LEFT, BIND_MOUSE_RIGHT, SDL_SCANCODE_X, SDL_SCANCODE_E, SDL_SCANCODE_C, 0, \
-    SDL_SCANCODE_LSHIFT, SDL_SCANCODE_R, BIND_MOUSE_MIDDLE, SDL_SCANCODE_F, SDL_SCANCODE_TAB, SDL_SCANCODE_ESCAPE, \
-    SDL_SCANCODE_1, SDL_SCANCODE_2, SDL_SCANCODE_3, SDL_SCANCODE_4, \
-    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, SDL_SCANCODE_UP, SDL_SCANCODE_DOWN, \
-    SDL_SCANCODE_LEFT, SDL_SCANCODE_RIGHT, 0, 0, 0, 0, \
+    SDL_SCANCODE_SPACE, SDL_SCANCODE_Z, SDL_SCANCODE_X, SDL_SCANCODE_LSHIFT, 0, 0, \
+    SDL_SCANCODE_Q, SDL_SCANCODE_E, 0, 0, SDL_SCANCODE_RETURN, SDL_SCANCODE_TAB, \
+    SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, \
+    SDL_SCANCODE_W, SDL_SCANCODE_S, SDL_SCANCODE_A, SDL_SCANCODE_D, 0, 0, 0, 0, 0, 0, 0, 0, \
     SDL_SCANCODE_SPACE, SDL_SCANCODE_LALT, SDL_SCANCODE_GRAVE}
 // GameCube layout (g_settings.gamecube; issue #62): a GameCube controller's buttons where the game's Classic scheme
 // (the GameCube's controls, on a Switch controller's buttons: Remastered's manual, pp. 10-11) has them, so each does
@@ -262,15 +261,17 @@ static const char *const k_actions_classic[BIND_KEY_COUNT] = {
     "Power Beam", "Wave Beam", "Ice Beam", "Plasma Beam", "Confirm (A)", "Go back (B)", "Speeds the game up",
 };
 // Pikmin 1 and 2: left blank until the games' own names for them are read from their files
-static const char *const k_actions_pikmin[BIND_KEY_COUNT] = {
-    "Throw, pluck, attack", "Call Pikmin (whistle)", "Dismiss by color", "Switch leader (Pikmin 2)", "Reset the cursor", "",
-    "Direct the group (held, with the right stick)", "", "Reset the camera", "Zoom", "Radar / menu", "Pause / controls",
-    "", "", "", "", "Move", "Move", "Move", "Move", "Turn the camera", "Turn the camera", "Turn the camera", "Turn the camera",
-    "", "", "", "", "Confirm (A)", "Go back (B)", "Speeds the game up",
+// New Super Mario Bros. U Deluxe's actions, by the Switch button they're on (its own controls; A / B in the air spin as
+// well unless that's turned off - Gameplay: Mid-air spin on the jump buttons, runtime/hle/game.c spin_switch; R and ZR
+// spin, L and ZL do nothing in a course - tried 2026-12-15)
+static const char *const k_actions_reluxe[BIND_KEY_COUNT] = {
+    "Jump / confirm", "Jump / back", "Run / throw", "Run / throw", "", "", "Map view (on the map)", "Spin jump / items", "", "Spin jump",
+    "Pause / map menu", "Map menu", "Move", "Look up / enter a door", "Move", "Crouch / ground pound",
+    "Move", "Move", "Move", "Move", "", "", "", "", "", "", "", "", "Confirm (A)", "Go back (B)", "Speeds the game up",
 };
 const char *bind_input_action(int slot) {
     if (slot < 0 || slot >= BIND_KEY_COUNT) return "";
-    return !PRIME_OPTIONS ? k_actions_pikmin[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
+    return !PRIME_OPTIONS ? k_actions_reluxe[slot] : (g_gc_on ? k_actions_classic : k_actions)[slot];
 }
 // The beam keys (X held, then the d-pad) are Metroid Prime's: hidden here and inert
 bool bind_slot_used(int slot) {

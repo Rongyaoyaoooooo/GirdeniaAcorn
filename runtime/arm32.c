@@ -291,6 +291,22 @@ void arm32_log_stack(const Cpu *c) {
     fprintf(stderr, "\n");
 }
 
+// (debug) the return addresses on the guest's stack: words in the game's code (main and the SDK) just after a BL /
+// BLX - its call chain where the frame records don't reach (code built without frame pointers)
+void arm32_scan_stack(const Cpu *c, int words) {
+    uint32_t sp = c->r[13];
+    char line[2048];
+    int n = snprintf(line, sizeof line, "[kernel] guest stack scan from sp %x:", sp);
+    for (int i = 0; i < words && n < (int)sizeof line - 16; i++) {
+        uint32_t v = LD32(GP(sp + 4 * i));
+        if (v < 0x200004 || v >= 0x2E00000 || (v & 3)) continue;
+        uint32_t insn = LD32(GP(v - 4));
+        if ((insn & 0x0F000000) == 0x0B000000 || (insn & 0x0FFFFFF0) == 0x012FFF30 || (insn & 0xFE000000) == 0xFA000000)
+            n += snprintf(line + n, sizeof line - n, " %x", v);
+    }
+    LOG("%s\n", line);
+}
+
 // (debug, a 32-bit game) LARECOMP_PEEK32=<hex>[+<off>]*[:<off>],...: 24 words at each place, following pointers
 // (+<off>: the word there is the next address; :<off> an offset from it); logged when a problem is found and, with
 // LARECOMP_PEEK32_EVERY=<frames>, every so many frames

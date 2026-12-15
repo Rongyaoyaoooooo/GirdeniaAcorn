@@ -37,6 +37,12 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   instead of black bars, and the HUD goes out to the screen's sides, not stretched (Original 16:9 is an option)
 - HDR: the bright parts of the world - the sun on the clouds, fire, lava, glints - go past paper white up to your
   display's peak, while the HUD stays at its own white; peak, paper white and HUD brightness settings
+- Gameplay tab: save after every course (on by default; the game saves as it does after a tower or castle), retry
+  after losing a life (straight back into the course instead of staying on the map), and the mid-air spin on the jump
+  buttons off by default (A or B pressed again in the air no longer spins; R and ZR still do)
+- Button prompts that match your controller (Xbox, PlayStation, Nintendo or keyboard), drawn in the game's style, and
+  every button rebindable from the Controls tab, each with the action it does in the game
+- Blue Toad on the character select: a button over Yellow Toad's card picks him (Y, Triangle or a click)
 - Cheats tab: infinite lives (99, kept) and a course timer that stands still; Atmosphere cheat files from mods
 - Emulator mods (F1 menu, Mods tab): game file (RomFS) mods made for Ryujinx / yuzu or a modded Switch, and
   texture mods (PNG or DDS) with a texture dump to make them from

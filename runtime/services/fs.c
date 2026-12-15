@@ -1048,8 +1048,14 @@ static void file(Service *s, IpcReq *req, IpcResp *resp) {
     case 1: {  // Write(option, offset, size) <- A
         int64_t off = IN(int64_t, 8), size = IN(int64_t, 16);
         IpcBuf *a = in_buf(req, 0);
-        if (is_save_path(f->path))
+        if (is_save_path(f->path)) {
             LOG("[save] write %s off %lld size %lld <- guest %llx\n", f->path, (long long)off, (long long)size, (unsigned long long)a->addr);
+            if (ENV("LARECOMP_SAVE_STACK")) {  // (debug: who saves)
+                extern void arm32_scan_stack(const Cpu *c, int words);
+                kernel_log_guest_stack(kernel_current_cpu());
+                if (g_guest.a32) arm32_scan_stack(kernel_current_cpu(), 1024);
+            }
+        }
         if (pwrite(f->fd, (void *)(uintptr_t)a->addr, (size_t)size, off) < 0) resp->result = errno_result();
         break;
     }

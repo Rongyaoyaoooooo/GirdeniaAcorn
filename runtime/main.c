@@ -260,6 +260,9 @@ int main(int argc, char **argv) {
     LOG("[guest] window %llx-%llx\n", GUEST_LO, GUEST_HI);
     skip_launcher = true;  // (for now: the start screen's setup builds the game code, which a phone can't)
 #endif
+    // the guest's layout from the start: the start screen's setup (and --prepare) builds the game code for it - a
+    // 32-bit game's generator runs with --a32 at its bases (runtime/gamebuild.c); boot() chooses it again
+    layout_choose(title_now()->a32);
     rt_paths_init();  // the data root becomes the working directory (runtime/paths.h)
     if (!options.prepare)  // (the session log's start: runtime/log.c)
         log_start_lines(skip_launcher ? "straight into the game (--play: no start screen)" : "at the start screen");

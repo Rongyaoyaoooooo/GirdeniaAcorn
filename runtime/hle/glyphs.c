@@ -1,4 +1,6 @@
-// Button prompt icons for the controller in use (the Controls tab's "Button icons"). Origami King, like TTYD, sets
+// Button prompt icons for the controller in use (the Controls tab's "Button icons"). New Super Mario Bros. U Deluxe
+// draws its prompts as pictures in its layouts (k_pics: KeyPictA_00 and the like) and as characters of its picture
+// font (the title's "Press L + R": picfont_redraw). Origami King, like TTYD, sets
 // most of its prompts as characters of its button font, whose glyph sheets are redrawn (the last section below:
 // glyph_font_match / _redraw; its _blur twin's too), and draws a few as pictures (the 1000-Fold Arms window's A, ZL,
 // ZR and left stick, the fishing bubble's A: k_pics, glyph_art_picture). Nothing of the game's is changed but the
@@ -162,11 +164,18 @@ static const WideIcon k_wide[] = {
 // (private/tools/art_dump prints it), the format (GF_*: BC5 - the shade and the alpha - or BC3 sRGB), and the buttons
 // in it left to right. Ids after the two-button icons' (N_ICONS + N_WIDE + i). A stick stays a stick on every
 // controller; with keys it becomes the four keys that move it.
-typedef struct { uint64_t hash; uint16_t w, h; uint8_t fmt, n; GameIcon b[2]; } PicIcon;
+typedef struct { uint64_t hash; uint16_t w, h; uint8_t fmt, n; GameIcon b[2]; bool fresh; } PicIcon;
+// (fresh: the button drawn again from nothing where the game's is - glyph_art_button's white style, as the game's own)
 #define PIC_A {0, GA_CIRCLE, BIND_A, 0}
 #define PIC_ZL {0, GA_TRIGGER, BIND_ZL, 0}
 #define PIC_ZR {0, GA_TRIGGER, BIND_ZR, 0}
 #define PIC_LS {0, GA_STICK, BIND_LSTICK, 0}
+#define PIC_B {0, GA_CIRCLE, BIND_B, 0}
+#define PIC_Y {0, GA_CIRCLE, BIND_Y, 0}
+#define PIC_L {0, GA_RECT, BIND_L, 0}
+#define PIC_R {0, GA_RECT, BIND_R, 0}
+#define PIC_PLUS {0, GA_CIRCLE, BIND_PLUS, 0}
+#define PIC_MINUS {0, GA_CIRCLE, BIND_MINUS, 0}
 static const PicIcon k_pics[] = {
     {0x6338d5c9b59ac65cull, 272, 144, GF_BC5, 1, {PIC_A}},          // Access_ButtonA
     {0x6c32f36ad5f45cb2ull, 272, 144, GF_BC3, 1, {PIC_A}},          // Access_ButtonA_Push
@@ -187,6 +196,22 @@ static const PicIcon k_pics[] = {
     {0xfeacbe44f49b4defull, 272, 144, GF_BC3, 1, {PIC_LS}},         // Access_StickL_RightUp
     {0x41df93900f63b426ull, 272, 144, GF_BC3, 1, {PIC_LS}},         // Access_StickL_Up
     {0x7dad6b536f32e530ull, 240, 240, GF_BC3, 1, {PIC_A}},          // FishOn_Button (8 levels)
+    // New Super Mario Bros. U Deluxe's button pictures (romfs Pack/Layout.pack, each layout's timg/__Combined.bntx):
+    // a white button with a black rim and a black letter, as a shade and an alpha (BC5, and RG8 in a few layouts) -
+    // the menus' "A Confirm", the corner's "B" back, the course select's L / R, the + / - corner buttons. (Its
+    // KeyPictSL / SR and KeyPictSetUp* show a Joy-Con's own buttons - the controller setup -, 4BtnSetting* the
+    // button layout setting's letters: left as they are.) private/tools/bntx.py lists them with these hashes.
+    {0x6febb08396b4fcb6ull, 84, 84, GF_BC5, 1, {PIC_A}, 1},            // KeyPictA_00^t (Command, ...)
+    {0xf67cb95f52c70c13ull, 84, 84, GF_RG8, 1, {PIC_A}, 1},            // KeyPictA_00^f (PaKeyAssign)
+    {0x6b2ed1da01093b0cull, 84, 84, GF_BC5, 1, {PIC_B}, 1},            // KeyPictB_00^t
+    {0x36ee65f96f862a8cull, 84, 84, GF_RG8, 1, {PIC_B}, 1},            // KeyPictB_00^f
+    {0xa1ed4928d50428d0ull, 84, 84, GF_BC5, 1, {PIC_Y}, 1},            // KeyPictY_00^t
+    {0x08b63e926f1206b4ull, 84, 84, GF_BC5, 1, {PIC_L}, 1},            // KeyPictL_00^t (CourseSelectScene)
+    {0xcec3e14c35cf61a0ull, 84, 84, GF_BC5, 1, {PIC_R}, 1},            // KeyPictR_00^t
+    {0x85e953e2ec28368eull, 84, 84, GF_BC5, 1, {PIC_PLUS}, 1},         // KeyPictPlus_00^t (PaCornerBtn)
+    {0x8132ae2a9230788dull, 84, 84, GF_RG8, 1, {PIC_PLUS}, 1},         // KeyPictPlus_00^f (PaEditMenuBtn)
+    {0xd5924fd9200549afull, 84, 84, GF_BC5, 1, {PIC_MINUS}, 1},        // KeyPictMinus_00^t
+    {0x460b7888299ad7b0ull, 84, 84, GF_RG8, 1, {PIC_MINUS}, 1},        // KeyPictMinus_00^f
 };
 #define N_PICS ((int)(sizeof k_pics / sizeof *k_pics))
 #define PIC_ID0 (N_ICONS + N_WIDE)
@@ -547,7 +572,7 @@ static uint64_t fnv(const uint8_t *p, uint64_t n) {
 }
 
 static int pic_format(uint32_t format) {  // an NVN format -> GF_*, -1: not one the pictures come in
-    return format == 0x47 || format == 0x48 ? GF_BC3 : format == 0x4B ? GF_BC5 : -1;
+    return format == 0x47 || format == 0x48 ? GF_BC3 : format == 0x4B ? GF_BC5 : format == 0x0D ? GF_RG8 : -1;
 }
 
 bool glyph_candidate(uint32_t w, uint32_t h, uint32_t format) {
@@ -558,7 +583,7 @@ bool glyph_candidate(uint32_t w, uint32_t h, uint32_t format) {
 }
 
 int glyph_match(uint32_t w, uint32_t h, uint32_t format, uint32_t levels, const uint8_t *lin, uint64_t size) {
-    if (glyph_candidate(w, h, format) && size == (uint64_t)w * h) {  // (BC3, BC5: a byte a texel)
+    if (glyph_candidate(w, h, format) && size == (uint64_t)w * h * (pic_format(format) == GF_RG8 ? 2 : 1)) {  // (BC3, BC5: a byte a texel; RG8 two)
         uint64_t f = fnv(lin, size);
         for (int i = 0; i < N_PICS; i++)
             if (k_pics[i].hash == f) return PIC_ID0 + i;
@@ -657,6 +682,33 @@ static bool wide_redraw(const WideIcon *wi, uint8_t *lin, int set) {
     return any;
 }
 
+// a picture of one button (k_pics, fresh) drawn again from nothing: the button where the game's is (its opaque
+// pixels' box), as big, in the game's style - a white face, a black rim, a black symbol
+static bool pic_fresh(int i, uint8_t *lin, uint32_t w, uint32_t h, const GaSpec *s) {
+    const PicIcon *pi = &k_pics[i];
+    uint8_t *rgba = glyph_blocks_decode(lin, (int)w, (int)h, pi->fmt);
+    if (!rgba) return false;
+    int x0 = (int)w, y0 = (int)h, x1 = -1, y1 = -1;
+    for (int y = 0; y < (int)h; y++)
+        for (int x = 0; x < (int)w; x++)
+            if (rgba[((size_t)y * w + x) * 4 + 3] >= 128) {
+                if (x < x0) x0 = x;
+                if (x > x1) x1 = x;
+                if (y < y0) y0 = y;
+                if (y > y1) y1 = y;
+            }
+    if (x1 - x0 < 16 || y1 - y0 < 16) { free(rgba); return false; }
+    memset(rgba, 0, (size_t)w * h * 4);
+    GaButton gb = {.style = GB_WHITE, .cx = (x0 + x1 + 1) * 0.5f / w, .cy = (y0 + y1 + 1) * 0.5f / h,
+                   .r = (fmaxf((float)(x1 - x0), (float)(y1 - y0)) + 1) * 0.5f / h, .sx = 1, .lit = -1, .arrow = 0};
+    glyph_art_button(rgba, (int)w, (int)h, &gb, s, font());
+    glyph_blocks_encode(rgba, NULL, lin, (int)w, (int)h, pi->fmt);
+    g_pic_rgba[i] = rgba;
+    if (log_on()) LOG("[glyphs] picture %016llx (%s) drawn again for %s\n", (unsigned long long)pi->hash,
+                      bind_input_name(pi->b[0].input), k_set_names[g_set]);
+    return true;
+}
+
 // a picture (k_pics) drawn again for the controller in use: each button in it as the icon it is
 static bool pic_redraw(int i, uint8_t *lin, uint32_t w, uint32_t h) {
     const PicIcon *pi = &k_pics[i];
@@ -671,6 +723,7 @@ static bool pic_redraw(int i, uint8_t *lin, uint32_t w, uint32_t h) {
     }
     free(g_pic_rgba[i]), g_pic_rgba[i] = NULL;
     if (!any || w != pi->w || h != pi->h) return false;
+    if (pi->fresh) return pic_fresh(i, lin, w, h, &parts[0].s);
     uint8_t *rgba = glyph_blocks_decode(lin, (int)w, (int)h, pi->fmt), *was = rgba ? malloc((size_t)w * h * 4) : NULL;
     if (!was) { free(rgba); return false; }
     memcpy(was, rgba, (size_t)w * h * 4);
@@ -755,7 +808,9 @@ static const FontButton k_font_buttons[] = {
 typedef struct {
     uint64_t sheets;  // the glyph sheets' guest address
     int cw, ch, cols, rows, nsheets, sw, sh;
-    int bpb;  // bytes per block: 8 BC4 (one channel), 16 BC5 (two: Origami King's _blur fonts)
+    int bpb;  // bytes per block: 8 BC4 (one channel), 16 BC5 (two: Origami King's _blur fonts), 16 BC7 (pic)
+    bool pic;  // New Super Mario Bros. U Deluxe's picture font (BC7, colored buttons: pic_redraw)
+    int pic_g0;  // its glyph for ' ' (CMAP: the codes from ' ' on, in a row)
     int n;
     // each button glyph's cell, and its entry in the font's width table (guest memory: left, glyph width, advance)
     // with the values the game's file has
@@ -845,7 +900,137 @@ static bool font_parse(const uint8_t *file, uint64_t sheets_addr, uint32_t w, ui
     return tglp && f->n > 0;
 }
 
+// ------------------------------------------------------------------ New Super Mario Bros. U Deluxe: the picture font
+// Its prompts are characters of its picture font (romfs Font/BmpFont_<language>.szs, redpro_PictureFontOutline_42_RGBA8:
+// one 1024 x 1024 BC7 sheet, cells 92 x 104, 11 a row, stored rows bottom first as the other fonts), drawn in the
+// font's own colors - white buttons with a black rim and a black letter: ',' A, '-' B, '.' X, '/' Y, '0' ZL, '1' ZR,
+// '2' L, '3' R, '"' the stick, '%' plus, '&' minus ('!' is the d-pad, '#' Capture, '$' Home, '+' '(' ')' '*' a
+// sideways Joy-Con's four buttons with one lit: left as they are). Each button, about 66 x 66 texels in its cell, is
+// found there (its opaque texels) and redrawn whole (glyph_art_render: its symbol taken out and the controller's
+// drawn in) in a 72 x 72 square of whole blocks round its middle.
+typedef struct { char code; GameIcon ic; } PicButton;
+static const PicButton k_pic_buttons[] = {
+    {',', {0, GA_CIRCLE, BIND_A, 0}},   {'-', {0, GA_CIRCLE, BIND_B, 0}},   {'.', {0, GA_CIRCLE, BIND_X, 0}},
+    {'/', {0, GA_CIRCLE, BIND_Y, 0}},   {'0', {0, GA_TRIGGER, BIND_ZL, 0}}, {'1', {0, GA_TRIGGER, BIND_ZR, 0}},
+    {'2', {0, GA_RECT, BIND_L, 0}},     {'3', {0, GA_RECT, BIND_R, 0}},     {'"', {0, GA_STICK, BIND_LSTICK, 0}},
+    {'%', {0, GA_CIRCLE, BIND_PLUS, 0}}, {'&', {0, GA_CIRCLE, BIND_MINUS, 0}},
+};
+
+static bool pic_parse(const uint8_t *file, uint64_t sheets_addr, uint32_t w, uint32_t h, uint32_t layers, FontSheets *f) {
+    memset(f, 0, sizeof *f);
+    uint32_t hsize = rd16(file + 6), fsize = rd32(file + 0xC);
+    uint64_t at = sheets_addr - (uint64_t)(uintptr_t)file;
+    if (hsize < 0x10 || hsize > 0x40 || fsize <= at || fsize > (64u << 20)) return false;
+    bool tglp = false, cmap = false;
+    for (uint32_t off = hsize; off + 8 <= fsize;) {
+        const uint8_t *b = file + off;
+        uint32_t size = rd32(b + 4);
+        if (size < 8 || size > fsize - off) break;
+        if (!memcmp(b, "TGLP", 4) && size >= 32) {
+            f->cw = b[8], f->ch = b[9], f->nsheets = b[10];
+            f->cols = rd16(b + 20), f->rows = rd16(b + 22), f->sw = rd16(b + 24), f->sh = rd16(b + 26);
+            tglp = f->cw == 92 && f->ch == 104 && f->cols == 11 && (uint32_t)f->sw == w && (uint32_t)f->sh == h &&
+                   (uint32_t)f->nsheets == layers;
+        } else if (!memcmp(b, "CMAP", 4) && size >= 26 && rd32(b + 8) == 0x20 && rd32(b + 12) >= 0x7E && rd16(b + 16) == 0) {
+            f->pic_g0 = rd16(b + 24), cmap = true;  // (direct: the codes from ' ' on are the glyphs from its first)
+        }
+        off += size;
+    }
+    f->pic = tglp && cmap, f->n = (int)(sizeof k_pic_buttons / sizeof *k_pic_buttons);
+    return f->pic;
+}
+
+// The texels of a w x h region of linear BC7 blocks (x0, y0, multiples of 4) -> RGBA (rows as stored), and back
+static void pic_blocks(uint8_t *lin, uint32_t sw, int x0, int y0, int rw, int rh, uint8_t *blocks, bool put) {
+    int wb = (int)sw / 4;
+    for (int by = 0; by < rh / 4; by++)
+        for (int bx = 0; bx < rw / 4; bx++) {
+            uint8_t *s = lin + ((size_t)(y0 / 4 + by) * wb + x0 / 4 + bx) * 16, *d = blocks + ((size_t)by * (rw / 4) + bx) * 16;
+            if (put) memcpy(s, d, 16);
+            else memcpy(d, s, 16);
+        }
+}
+
+static void picfont_redraw(FontSheets *f, uint32_t layer, uint8_t *lin, uint32_t w, uint32_t h) {
+    int set = g_set, drawn = 0;
+    enum { R = 72, LOOK = 100 };
+    uint8_t blocks[(LOOK / 4 + 1) * (LOOK / 4 + 1) * 16];
+    for (int i = 0; i < f->n; i++) {
+        const PicButton *pb = &k_pic_buttons[i];
+        GaSpec s;
+        int g = f->pic_g0 + (pb->code - 0x20), per = f->cols * f->rows;
+        if (g / per != (int)layer || !icon_spec(&pb->ic, set, &s)) continue;
+        g %= per;
+        int c = g % f->cols, r = g / f->cols;
+        float cx = c * (f->cw + 1) + 1 + f->cw * 0.5f, cy = (float)h - (r * (f->ch + 1) + 1) - f->ch * 0.5f;  // (stored)
+        // where its button really is: the opaque texels round there
+        int lx = ((int)cx - LOOK / 2) & ~3, ly = ((int)cy - LOOK / 2) & ~3;
+        if (lx < 0 || ly < 0 || lx + LOOK > (int)w || ly + LOOK > (int)h) continue;
+        pic_blocks(lin, w, lx, ly, LOOK, LOOK, blocks, false);
+        int x0 = LOOK, y0 = LOOK, x1 = -1, y1 = -1;
+        for (int by = 0; by < LOOK / 4; by++)
+            for (int bx = 0; bx < LOOK / 4; bx++) {
+                uint8_t px[64];
+                glyph_bc7_decode(blocks + ((size_t)by * (LOOK / 4) + bx) * 16, px);
+                for (int k = 0; k < 16; k++) {
+                    if (px[k * 4 + 3] < 128) continue;
+                    int x = bx * 4 + k % 4, y = by * 4 + k / 4;
+                    // (only near the middle: a neighbor's edge may reach in)
+                    if (abs(x - LOOK / 2) > 40 || abs(y - LOOK / 2) > 40) continue;
+                    if (x < x0) x0 = x;
+                    if (y < y0) y0 = y;
+                    if (x > x1) x1 = x;
+                    if (y > y1) y1 = y;
+                }
+            }
+        if (log_on()) LOG("[glyphs] picture font '%c' (glyph %d, cell %d,%d): button at %d..%d x %d..%d of %d,%d\n", pb->code,
+                          g, c, r, x0, x1, y0, y1, lx, ly);
+        if (x1 < 0 || x1 - x0 < 40 || y1 - y0 < 40) continue;
+        int mx = lx + (x0 + x1 + 1) / 2, my = ly + (y0 + y1 + 1) / 2;
+        int rx = (mx - R / 2 + 2) & ~3, ry = (my - R / 2 + 2) & ~3;
+        if (rx < 0 || ry < 0 || rx + R > (int)w || ry + R > (int)h) continue;
+        // the square cleared and the controller's button drawn there from nothing, in the font's style (a black rim
+        // round a white face, a black symbol), as big as the game's; then made BC7 blocks again, rows stored bottom first
+        static uint8_t rgba[R * R * 4];
+        memset(rgba, 0, sizeof rgba);
+        float rad = (fmaxf((float)(x1 - x0), (float)(y1 - y0)) + 1) * 0.5f / R;
+        GaButton gb = {.style = GB_WHITE, .cx = 0.5f, .cy = 0.5f, .r = rad, .sx = 1, .lit = -1, .arrow = 0};
+        glyph_art_button(rgba, R, R, &gb, &s, font());
+        for (int by = 0; by < R / 4; by++)
+            for (int bx = 0; bx < R / 4; bx++) {
+                uint8_t px[64];
+                for (int k = 0; k < 16; k++)  // (stored row y is the picture's row R - 1 - y)
+                    memcpy(px + k * 4, rgba + ((size_t)(R - 1 - (by * 4 + k / 4)) * R + bx * 4 + k % 4) * 4, 4);
+                glyph_bc7_encode(px, blocks + ((size_t)by * (R / 4) + bx) * 16);
+            }
+        pic_blocks(lin, w, rx, ry, R, R, blocks, true);
+        drawn++;
+    }
+    if (drawn) LOG("[glyphs] the picture font: %d buttons drawn for %s\n", drawn, k_set_names[set]);
+}
+
 int glyph_font_match(const uint8_t *base, uint32_t w, uint32_t h, uint32_t format, uint32_t layers) {
+    if ((format == 0x4D || format == 0x4E) && base && w == 1024 && h == 1024 && layers == 1) {  // (BC7: the picture font?)
+        uint64_t a = (uint64_t)(uintptr_t)base;
+        SDL_LockSpinlock(&g_fonts_lock);
+        for (int i = 0; i < g_nfonts; i++)
+            if (g_fonts[i].sheets == a) { SDL_UnlockSpinlock(&g_fonts_lock); return i; }
+        SDL_UnlockSpinlock(&g_fonts_lock);
+        for (uint64_t back = 0x100; back <= 0x10000 && back < a; back += 0x100) {
+            const uint8_t *file = base - back;
+            if (memcmp(file, "FFNT", 4) || file[4] != 0xFF || file[5] != 0xFE) continue;
+            FontSheets f;
+            if (!pic_parse(file, a, w, h, layers, &f)) return -1;
+            f.sheets = a, f.bpb = 16;
+            SDL_LockSpinlock(&g_fonts_lock);
+            int id = g_nfonts < MAX_FONTS ? g_nfonts++ : -1;
+            if (id >= 0) g_fonts[id] = f;
+            SDL_UnlockSpinlock(&g_fonts_lock);
+            LOG("[glyphs] the picture font's sheet (BC7 %ux%u): its %d buttons drawn for the controller in use\n", w, h, f.n);
+            return id;
+        }
+        return -1;
+    }
     if ((format != 0x49 && format != 0x4B) || !base || w > 4096 || h > 4096 || !layers || layers > 64) return -1;  // (BC4, BC5)
     uint64_t a = (uint64_t)(uintptr_t)base;
     SDL_LockSpinlock(&g_fonts_lock);
@@ -960,6 +1145,7 @@ static void sheet_save(const FontSheets *f, int id, int set, uint32_t layer, con
 void glyph_font_redraw(int id, uint32_t layer, uint8_t *lin, uint32_t w, uint32_t h) {
     if (id < 0 || id >= g_nfonts || !g_now_set || (w & 3) || (h & 3)) return;
     FontSheets *f = &g_fonts[id];
+    if (f->pic) { picfont_redraw(f, layer, lin, w, h); return; }
     if ((uint32_t)f->sw != w || (uint32_t)f->sh != h) return;
     int set = g_set, drawn = 0, nch = f->bpb == 16 ? 2 : 1;  // (BC5: the glyph, its silhouette - glyph_art_silhouette)
     size_t cell = (size_t)f->cw * f->ch;

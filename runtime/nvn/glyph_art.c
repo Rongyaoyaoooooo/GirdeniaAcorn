@@ -595,6 +595,14 @@ bool glyph_art_render(uint8_t *bc7, int w, int h, int shape, int dot_lit, const 
     return true;
 }
 
+void glyph_bc7_decode(const uint8_t b[16], uint8_t rgba[64]) { bcdec_bc7(b, rgba, 16); }
+void glyph_bc7_encode(const uint8_t rgba[64], uint8_t out[16]) {
+    Px px[16];
+    for (int j = 0; j < 16; j++)
+        for (int c = 0; c < 4; c++) px[j].c[c] = rgba[j * 4 + c];
+    bc7_encode_block(px, 4, out);
+}
+
 // ------------------------------------------------------------------ a font's button glyphs (one channel)
 // BC4 blocks (8 bytes: two endpoints, sixteen 3-bit indices)
 void glyph_bc4_decode(const uint8_t b[8], uint8_t px[16]) {
@@ -910,6 +918,11 @@ static void block_encode(const uint8_t rgba[64], int fmt, uint8_t *b) {
 uint8_t *glyph_blocks_decode(const uint8_t *lin, int w, int h, int fmt) {
     uint8_t *rgba = malloc((size_t)w * h * 4);
     if (!rgba) return NULL;
+    if (fmt == GF_RG8) {
+        for (size_t i = 0; i < (size_t)w * h; i++)
+            rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = lin[i * 2], rgba[i * 4 + 3] = lin[i * 2 + 1];
+        return rgba;
+    }
     int wb = w / 4;
     for (int by = 0; by < h / 4; by++)
         for (int bx = 0; bx < wb; bx++) {
@@ -921,6 +934,10 @@ uint8_t *glyph_blocks_decode(const uint8_t *lin, int w, int h, int fmt) {
 }
 
 void glyph_blocks_encode(const uint8_t *rgba, const uint8_t *was, uint8_t *lin, int w, int h, int fmt) {
+    if (fmt == GF_RG8) {
+        for (size_t i = 0; i < (size_t)w * h; i++) lin[i * 2] = rgba[i * 4], lin[i * 2 + 1] = rgba[i * 4 + 3];
+        return;
+    }
     int wb = w / 4;
     for (int by = 0; by < h / 4; by++)
         for (int bx = 0; bx < wb; bx++) {

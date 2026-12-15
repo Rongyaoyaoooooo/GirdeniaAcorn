@@ -32,6 +32,9 @@ bool glyph_art_render(uint8_t *bc7, int w, int h, int shape, int dot_lit, const 
 // first. keep: the game's shape kept (its holes filled) and the new symbol cut out of it; else a round button where
 // the glyph's ink is (a stick, a bare plus or minus). Keyboard symbols draw a key instead. False: nothing changed.
 bool glyph_art_mask(uint8_t *m, int w, int h, int shape, bool keep, const GaSpec *s, const uint8_t *ttf);
+// one BC7 block <-> its 16 texels (straight-alpha RGBA, rows top first as stored)
+void glyph_bc7_decode(const uint8_t b[16], uint8_t rgba[64]);
+void glyph_bc7_encode(const uint8_t rgba[64], uint8_t out[16]);
 // one BC4 block <-> its 16 texels
 void glyph_bc4_decode(const uint8_t b[8], uint8_t px[16]);
 void glyph_bc4_encode(const uint8_t px[16], uint8_t out[8]);
@@ -39,7 +42,7 @@ void glyph_bc4_encode(const uint8_t px[16], uint8_t out[8]);
 // Pictures with buttons in them (Origami King's 1000-Fold Arms prompts, the fishing bubble), as BC3 (RGBA) or BC5 (two
 // channels: R the shade, G the alpha - read as R, R, R, G): their linear blocks <-> RGBA (straight alpha, w x h,
 // multiples of 4). Encode writes only the blocks whose pixels differ from `was` (NULL: all of them).
-enum { GF_BC3, GF_BC5 };
+enum { GF_BC3, GF_BC5, GF_RG8 };  // (RG8: uncompressed, the shade and the alpha - "blocks" of one texel)
 uint8_t *glyph_blocks_decode(const uint8_t *lin, int w, int h, int fmt);  // (malloc'd)
 void glyph_blocks_encode(const uint8_t *rgba, const uint8_t *was, uint8_t *lin, int w, int h, int fmt);
 // What goes in each button of a picture: its shape (GA_*), whether the game's shape stays (keep: its symbol cut out of

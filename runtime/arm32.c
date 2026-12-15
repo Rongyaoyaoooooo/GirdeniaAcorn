@@ -13,6 +13,8 @@
 #define GP(a) (GUEST_WINDOW + (uint32_t)(a))  // (as runtime/cpu32.h, whose register names would clash here)
 #define CODE32_END 0x03000000u
 void rt_call32_slow(Cpu *c, uint32_t t);
+void vk_render_lock(void);  // runtime/nvn/vulkan/exec.c
+void vk_render_unlock(void);
 typedef __uint128_t u128;
 
 #define W GUEST_WINDOW
@@ -163,14 +165,21 @@ void rt_call32_slow(Cpu *c, uint32_t t) {
             trace--;
             uint32_t in[4] = {c->r[0], c->r[1], c->r[2], c->r[3]}, lr = c->r[14];
             g_hle32_name = name;
+            const bool nvn = name && name[0] == 'n' && name[1] == 'v' && name[2] == 'n';
+            if (nvn) vk_render_lock();
             arm32_call_host(c, fn, sig);
+            if (nvn) vk_render_unlock();
             g_hle32_name = NULL;
             LOG("[hle32] %s(%x, %x, %x, %x) -> %x %x  lr %x\n", name, in[0], in[1], in[2], in[3], c->r[0], c->r[1], lr);
             return;
         }
         if (fn && sig) {
             g_hle32_name = name;
+            // (an NVN call holds the renderer: runtime/nvn/vulkan/frames.c's presenter takes turns with it)
+            const bool nvn = name && name[0] == 'n' && name[1] == 'v' && name[2] == 'n';
+            if (nvn) vk_render_lock();
             arm32_call_host(c, fn, sig);
+            if (nvn) vk_render_unlock();
             g_hle32_name = NULL;
             return;
         }

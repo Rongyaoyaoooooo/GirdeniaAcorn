@@ -1075,7 +1075,8 @@ void backend_represent(void) {
 }
 
 void backend_present(NvnTexture *t) {
-    backend_present_window(t);
+    extern bool fg_present(NvnTexture *t);  // frames.c: shown by its presenter, with pictures in between (else here)
+    if (!fg_present(t)) backend_present_window(t);
     backend_game_frame(t);
 }
 

@@ -571,7 +571,7 @@ static void tab_display(void) {
             int st = vk_hdr_status();
             char d[900];
             snprintf(d, sizeof d,
-                     "High dynamic range: the bright parts of the world - the light on a captain's antenna, fire, "
+                     "High dynamic range: the bright parts of the world - the sun on the clouds, fire, lava, "
                      "explosions, sparks, a glint of sun - go past the brightness of white menus, up to your display's "
                      "peak, while the rest of the picture looks as it always has. The games know no brighter than white: "
                      "Reluxe goes by what stands out from around it. Needs an HDR display with HDR turned on in the system's display "
@@ -597,7 +597,7 @@ static void tab_display(void) {
                 char f[40];
                 snprintf(f, sizeof f, "%%d%%%% (%d nits)", (int)lroundf(vk_hdr_ui_nits()));
                 opt_int("HUD brightness", &g_settings.hdr_hud, HDR_HUD_MIN, HDR_HUD_MAX, 5, 100, f,
-                        "How bright the HUD is next to the world, as a part of paper white: the counters, the captains, "
+                        "How bright the HUD is next to the world, as a part of paper white: the lives, coins, score and timer, "
                         "text, and the game's menus, movies and this menu with them. Lower it when the HUD looks too "
                         "bright over a darker world (in a dark room especially), raise it to make it stand out. The world "
                         "keeps its brightness; at 100% the HUD is as bright as paper white.");
@@ -813,7 +813,7 @@ static void tab_advanced(void) {
         if (opt_choice("Texture filtering", &ai, af, 5, 4,
                        "Anisotropic filtering: floors, walls and paths seen at a shallow angle stay sharp into the "
                        "distance instead of blurring. 16x is the sharpest and costs next to nothing on a recent GPU. "
-                       "Game's own: the Switch's filtering, which blurs distant textures as much as the GameCube did.", false))
+                       "Game's own: the Switch's filtering.", false))
             g_settings.aniso = levels[ai];
     }
     {   // the game's ASTC textures kept as BC7 (runtime/nvn/vulkan/textures.c astc_as_bc7)
@@ -989,8 +989,8 @@ static void tab_gameplay(void) {
     opt_section("Discord");
     {   // runtime/discord.c (issue #96)
         char d[700];
-        snprintf(d, sizeof d, "Your Discord profile shows what you're playing: the world Samus is in, your item "
-                              "percentage and how long you've played, as games with Discord support do.\n\n"
+        snprintf(d, sizeof d, "Your Discord profile shows what you're playing: the world and course you're in "
+                              "and how long you've played, as games with Discord support do.\n\n"
                               "Needs the Discord app running on this computer: Reluxe tells it, and nothing "
                               "else. Turning this off clears it at once.\n\n%s", discord_status_text());
         if (opt_toggle("Discord status", &g_settings.discord, true, d)) settings_save();
@@ -1200,8 +1200,8 @@ static void tab_mods(void) {
                  "Draws image files from the mods folder in place of the game's own textures: texture packs made for "
                  "this game. Each file is named after the texture it replaces, the way Dump textures "
                  "names them (tex_<size>_<name>), in any folders under mods. PNG, or DDS (BC1 to BC7: smaller and "
-                 "faster for big packs); bigger than the original is fine. Packs for the GameCube or Wii game "
-                 "(Dolphin's) don't fit Remastered's models.\n\nFrom the next start. Found: %d replacement texture%s.",
+                 "faster for big packs); bigger than the original is fine. Packs made for the Wii U game "
+                 "(Cemu's) don't fit the Switch's textures.\n\nFrom the next start. Found: %d replacement texture%s.",
                  texmods_count(), texmods_count() == 1 ? "" : "s");
         if (opt_toggle("Texture mods", &g_settings.texture_mods, true, d)) settings_save();
         if (opt_toggle("Dump textures", &g_settings.dump_textures, false,
@@ -1352,7 +1352,7 @@ static void tab_audio(void) {
     // (LAS Recomp's "Movie audio" - Link's Awakening's opening and ending - isn't shown; reluxe.ini movie_audio
     // still mutes Metroid Prime's movies, the game over one among them)
     opt_section("Controller");
-    opt_toggle("Rumble", &g_settings.rumble, true, "The game's rumble on the controller (missiles, damage...).");
+    opt_toggle("Rumble", &g_settings.rumble, true, "The game's rumble on the controller (blocks hit, power-ups, damage...).");
     float rs = roundf(g_settings.rumble_strength * 100);
     if (!g_settings.rumble) opt_disable_next();
     if (opt_slider("Rumble strength", &rs, 0, RUMBLE_STRENGTH_MAX * 100, 10, 100, "%g%%",
@@ -1584,7 +1584,7 @@ static void sticks_section(void) {
         if (ImGui::IsItemDeactivatedAfterEdit()) settings_save();
         hint("The left stick pushed within this angle of straight forward or back counts as dead straight (the wedges "
              "in its picture): a stick in a round gate is rarely pushed exactly straight, so you drift off the line "
-             "he's walking. 8 to 10 degrees is about a GameCube stick's notch. Off: the stick as it is.");
+             "he's walking. 8 to 10 degrees is about a stick gate's notch. Off: the stick as it is.");
     }
 }
 

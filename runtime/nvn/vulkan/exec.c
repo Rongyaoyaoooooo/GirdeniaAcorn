@@ -3915,6 +3915,177 @@ static VkDescriptorBufferInfo ubo_span(VkSpan s, uint64_t size) {
     return (VkDescriptorBufferInfo){s.buf, s.off, size > max ? max : size};
 }
 
+// ================================================================== in-between frames: a frame noted, drawn again
+// (runtime/nvn/vulkan/frames.c shows the pictures.) While they're on, every command list the game runs between two of
+// its presents is copied as it runs, and each draw's constant buffers as they were when it drew. Drawing the frame
+// again runs those copies with each draw's constant buffers part of the way from the same draw's a frame earlier - the
+// camera's matrices, the models' bones, the HUD's panes: what moves - into the game's own targets, so a picture between
+// two of the game's comes out where its own would. Nothing the game can see changes: the copies' reports, fences, uniform
+// writes, buffer copies and compute work are left out (fg_skips).
+typedef struct { uint64_t key; uint32_t cb0, ncb; int32_t prev; } FgDraw;
+typedef struct { uint8_t stage, k; uint32_t size; uint64_t off; } FgCb;
+typedef struct {
+    uint8_t *lists; uint64_t nlists, caplists;  // the copies: each list's records in a row, ending in CMD_END
+    uint64_t *tops; uint64_t ntops, captops;    // where each list the game ran starts in them
+    FgDraw *draw; uint64_t ndraw, capdraw;
+    FgCb *cb; uint64_t ncb, capcb;
+    uint8_t *data; uint64_t ndata, capdata;     // the constant buffers' bytes
+    bool whole;  // every list since the last present was noted (none too big, nothing spoiled)
+} FgFrame;
+static FgFrame fg_frames[3];
+static int fg_cur;               // the frame being noted; FG_BEFORE(1) the one before it, FG_BEFORE(2) the one before that
+#define FG_BEFORE(n) (&fg_frames[(fg_cur + 3 - (n)) % 3])
+_Atomic bool g_fg_noting;        // (frames.c) note the frames
+_Atomic bool g_fg_spoiled;       // something the noted frames use was finalized (objects.c): not drawn again
+static bool fg_replay;           // drawing the noted frame again
+static float fg_t;               // ... this far from the frame before (0) to it (1)
+static int64_t fg_draw_at = -1;  // the draw being made: its place in the frame
+static uint64_t fg_ndraws;       // draws made so far in this run of the frame
+#define FG_LISTS_MAX (96ull << 20)  // (a loading screen's thousands of lists: not noted)
+#define FG_CB_MAX 0x10000u
+
+static bool fg_reserve(void **p, uint64_t *cap, uint64_t need, size_t elem) {
+    if (need <= *cap) return true;
+    uint64_t n = *cap ? *cap : 256;
+    while (n < need) n *= 2;
+    void *q = realloc(*p, n * elem);
+    if (!q) return false;
+    *p = q, *cap = n;
+    return true;
+}
+#define FG_RESERVE(f, arr, n, cap, need) fg_reserve((void **)&(f)->arr, &(f)->cap, (need), sizeof *(f)->arr)
+
+// A list's records copied in a row (its jumps followed); the lists it calls copied after it, the call's handles made
+// offsets into the copies. Its offset, or UINT64_MAX.
+static uint64_t fg_copy_list(FgFrame *f, uint64_t handle, int depth) {
+    if (depth > 8 || !handle) return UINT64_MAX;
+    const uint64_t start = f->nlists;
+    uint64_t calls[64];
+    int ncalls = 0;
+    uint64_t p = handle;
+    for (int guard = 0;; guard++) {
+        if (guard > 2000000) return UINT64_MAX;
+        const CmdRec *r = (const CmdRec *)(uintptr_t)p;
+        if (r->op == CMD_JUMP) { p = r->x[0]; continue; }
+        uint32_t size = r->op == CMD_END ? (uint32_t)sizeof(CmdRec) : r->size;
+        if (size < sizeof(CmdRec) || f->nlists + size > FG_LISTS_MAX) return UINT64_MAX;
+        if (!FG_RESERVE(f, lists, nlists, caplists, f->nlists + size)) return UINT64_MAX;
+        if (r->op == CMD_CALL) {
+            if (ncalls == 64) return UINT64_MAX;
+            calls[ncalls++] = f->nlists;
+        }
+        memcpy(f->lists + f->nlists, r, size);
+        if (r->op == CMD_END) ((CmdRec *)(f->lists + f->nlists))->size = size;
+        f->nlists += size;
+        if (r->op == CMD_END) break;
+        p += r->size;
+    }
+    for (int i = 0; i < ncalls; i++) {
+        uint64_t n = ((CmdRec *)(f->lists + calls[i]))->x[0];
+        for (uint64_t k = 0; k < n; k++) {
+            uint64_t h = ((const uint64_t *)((CmdRec *)(f->lists + calls[i]))->extra)[k];
+            uint64_t at = fg_copy_list(f, h, depth + 1);  // (may move f->lists: looked up again)
+            if (at == UINT64_MAX) return UINT64_MAX;
+            ((uint64_t *)((CmdRec *)(f->lists + calls[i]))->extra)[k] = at;
+        }
+    }
+    return start;
+}
+
+static void fg_note_list(uint64_t handle) {
+    FgFrame *f = &fg_frames[fg_cur];
+    if (!f->whole) return;
+    uint64_t at = fg_copy_list(f, handle, 0);
+    if (at == UINT64_MAX || !FG_RESERVE(f, tops, ntops, captops, f->ntops + 1)) { f->whole = false; return; }
+    f->tops[f->ntops++] = at;
+}
+
+// A draw begins (draw()): its place in the frame, and when noting, what it is - its program, the kind and number of
+// its primitives, its targets: the same draw a frame later has the same
+static void fg_note_draw(const CmdRec *r) {
+    if (fg_replay) { fg_draw_at = (int64_t)fg_ndraws++; return; }
+    FgFrame *f = &fg_frames[fg_cur];
+    fg_draw_at = -1;
+    if (!f->whole) return;
+    if (!FG_RESERVE(f, draw, ndraw, capdraw, f->ndraw + 1)) { f->whole = false; return; }
+    uint64_t k = 0x9E3779B97F4A7C15ull;
+    if (st.program) k = hash_words(k, &st.program->stages[0].code_hash, 8), k = hash_words(k, &st.program->stages[1].code_hash, 8);
+    uint64_t w[5] = {r->op, r->x[0], r->x[2], (uint64_t)(uintptr_t)st.rt.color[0], (uint64_t)(uintptr_t)st.rt.depth};
+    k = hash_words(k, w, sizeof w);
+    f->draw[f->ndraw] = (FgDraw){k, (uint32_t)f->ncb, 0, -1};
+    fg_draw_at = (int64_t)f->ndraw++;
+}
+
+// A draw's constant buffer as it is now (cbuf_info), once per stage and slot
+static void fg_note_cb(int stage, int k, uint64_t addr, uint64_t size) {
+    FgFrame *f = &fg_frames[fg_cur];
+    if (fg_draw_at < 0 || !f->whole || stage > 4 || size > FG_CB_MAX || !addr) return;
+    FgDraw *d = &f->draw[fg_draw_at];
+    for (uint32_t i = d->cb0; i < d->cb0 + d->ncb; i++) if (f->cb[i].stage == stage && f->cb[i].k == k) return;
+    if (d->cb0 + d->ncb != f->ncb) return;  // (another draw's came between: never, but then not noted)
+    uint64_t need = (f->ndata + size + 15) & ~15ull;
+    if (!FG_RESERVE(f, cb, ncb, capcb, f->ncb + 1) || !FG_RESERVE(f, data, ndata, capdata, need)) { f->whole = false; return; }
+    memcpy(f->data + f->ndata, (const void *)(uintptr_t)addr, size);
+    f->cb[f->ncb++] = (FgCb){(uint8_t)stage, (uint8_t)k, (uint32_t)size, f->ndata};
+    f->ndata = need;
+    d->ncb++;
+}
+
+// Each word of a constant buffer between its two frames' values (a; b the new one): an ordinary float that moves goes
+// part of the way - one that moved about as much the frame before (z, two frames back) too: a motion. Anything else is
+// as in the new frame: a whole number, a flag, a value that jumped (a cut, a texture's scroll starting over, two
+// different things paired), and a value that stood still and then changed - an animation's next picture (the ? blocks'
+// turning is a step from one picture to the next in their texture, not a motion: halfway between two is neither)
+static void fg_blend(uint32_t *o, const uint32_t *z, const uint32_t *a, const uint32_t *b, uint32_t n, float t) {
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t x = a[i], y = b[i];
+        o[i] = y;
+        if (x == y) continue;
+        uint32_t ex = x >> 23 & 255, ey = y >> 23 & 255;
+        if (!ex || ex == 255 || !ey || ey == 255) continue;
+        float fa, fb;
+        memcpy(&fa, &x, 4), memcpy(&fb, &y, 4);
+        const float d1 = fb - fa;
+        if (fabsf(d1) > fmaxf(fabsf(fa), fabsf(fb)) * 0.25f + 0.5f) continue;
+        if (z) {
+            uint32_t w = z[i], ew = w >> 23 & 255;
+            if (w == x || !ew || ew == 255) continue;  // (still until now: a step)
+            float fz;
+            memcpy(&fz, &w, 4);
+            const float d0 = fa - fz;
+            if (fabsf(d1 - d0) > 0.5f * fmaxf(fabsf(d0), fabsf(d1))) continue;  // (not the same motion)
+        }
+        float v = fa + d1 * t;
+        memcpy(&o[i], &v, 4);
+    }
+}
+
+// (cbuf_info, drawing again) this draw's constant buffer, blended with its partner's; false: not noted
+static bool fg_cbuf(int stage, int k, uint64_t size, VkSpan *out) {
+    FgFrame *c = &fg_frames[fg_cur], *b = FG_BEFORE(1), *a = FG_BEFORE(2);
+    if (fg_draw_at < 0 || (uint64_t)fg_draw_at >= c->ndraw) return false;
+    const FgDraw *d = &c->draw[fg_draw_at];
+    const FgCb *cc = NULL, *bc = NULL, *ac = NULL;
+    for (uint32_t i = d->cb0; i < d->cb0 + d->ncb && !cc; i++) if (c->cb[i].stage == stage && c->cb[i].k == k) cc = &c->cb[i];
+    if (!cc) return false;
+    if (size > cc->size) size = cc->size;
+    if (d->prev >= 0) {
+        const FgDraw *e = &b->draw[d->prev];
+        for (uint32_t i = e->cb0; i < e->cb0 + e->ncb && !bc; i++) if (b->cb[i].stage == stage && b->cb[i].k == k) bc = &b->cb[i];
+        if (e->prev >= 0 && (uint64_t)e->prev < a->ndraw && a->whole) {  // (the same draw two frames back: its motion then)
+            const FgDraw *g = &a->draw[e->prev];
+            for (uint32_t i = g->cb0; i < g->cb0 + g->ncb && !ac; i++) if (a->cb[i].stage == stage && a->cb[i].k == k) ac = &a->cb[i];
+            if (ac && ac->size != cc->size) ac = NULL;
+        }
+    }
+    if (!bc || bc->size != cc->size || fg_t >= 1) { *out = vk_transient_copy(c->data + cc->off, size, 256); return true; }
+    static uint32_t tmp[FG_CB_MAX / 4];
+    fg_blend(tmp, ac ? (const uint32_t *)(a->data + ac->off) : NULL, (const uint32_t *)(b->data + bc->off),
+             (const uint32_t *)(c->data + cc->off), (uint32_t)(size / 4), fg_t);
+    *out = vk_transient_copy(tmp, size, 256);
+    return true;
+}
+
 // Constant buffer k of a stage, copied into transient memory.
 static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32_t gx, uint32_t gy, uint32_t gz) {
     static const uint8_t zeros[0x10000];
@@ -3954,6 +4125,10 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     if ((si->cbuf_dynamic & (1u << k)) && r.size) size = r.size > 0x10000 ? 0x10000 : r.size;
     if (size > r.size && r.size) size = r.size;
     if (size < 16) size = 16;
+    if (fg_replay && stage <= 4) {  // (in-between frames: as noted, part of the way from the frame before)
+        VkSpan fs;
+        if (fg_cbuf(stage, k, size, &fs)) return ubo_span(fs, size);
+    } else if (g_fg_noting && stage <= 4) fg_note_cb(stage, k, r.addr, size);
     // snapshot: later CPU writes must not leak in. Shared by the draws of one submission binding the same range:
     // within a command list nothing writes guest memory (no inline UpdateUniformBuffer: that writes through below
     // and drops the shared copies).
@@ -6499,6 +6674,7 @@ static bool copy_instead_of_stretch(const Prog *pr, uint64_t fs_hash) {
 }
 
 static void draw(CmdRec *r, bool indexed) {
+    if (g_fg_noting || fg_replay) fg_note_draw(r);
     PROF_T0();
     draw_(r, indexed);
     PROF_ADD(prof_draw);
@@ -8483,6 +8659,18 @@ static void ring_relieve(void) {
                         (unsigned long long)mb, (SDL_GetTicksNS() - t0) / 1e6);
 }
 
+// Drawing a noted frame again: what the game would see - reports, fences, its memory written, compute work - is left out
+static bool fg_skips(uint32_t op) {
+    switch (op) {
+    case CMD_DISPATCH: case CMD_DISPATCH_INDIRECT: case CMD_XFB_BIND: case CMD_XFB_BEGIN: case CMD_XFB_END:
+    case CMD_UPDATE_UNIFORM_BUFFER: case CMD_FENCE_SYNC: case CMD_WAIT_SYNC: case CMD_REPORT_VALUE: case CMD_REPORT_COUNTER:
+    case CMD_RESET_COUNTER: case CMD_COPY_TEXTURE_TO_BUFFER: case CMD_COPY_BUFFER_TO_BUFFER: case CMD_CLEAR_BUFFER:
+    case CMD_SIGNAL_EVENT: case CMD_WAIT_EVENT:
+        return true;
+    default: return false;
+    }
+}
+
 static void exec_list(uint64_t handle, int depth) {
     uint64_t p = handle;
     for (int guard = 0; guard < 10000000; guard++) {
@@ -8490,12 +8678,14 @@ static void exec_list(uint64_t handle, int depth) {
         CmdRec *r = (CmdRec *)(uintptr_t)p;
         void *x = r->extra;
         if (r->op < CMD_COUNT) op_counts[r->op]++;
+        if (fg_replay && fg_skips(r->op)) { p += r->size; continue; }
         switch (r->op) {
         case CMD_END: return;
         case CMD_JUMP: p = r->x[0]; continue;
         case CMD_CALL: {
             const uint64_t *h = x;
-            for (uint64_t i = 0; i < r->x[0] && depth < 8; i++) exec_list(h[i], depth + 1);
+            for (uint64_t i = 0; i < r->x[0] && depth < 8; i++)  // (a noted copy's calls: offsets into the copies)
+                exec_list(fg_replay ? (uint64_t)(uintptr_t)(fg_frames[fg_cur].lists + h[i]) : h[i], depth + 1);
             break;
         }
         case CMD_BIND_PROGRAM: st.program = (NvnProgram *)(uintptr_t)r->x[0]; break;
@@ -8797,6 +8987,7 @@ static void exec_list(uint64_t handle, int depth) {
 
 bool renderer_batched(void);
 void backend_execute(uint64_t handle) {
+    if (g_fg_noting) fg_note_list(handle);  // (in-between frames: the list as it is now, to run again)
     gmem_grow();  // (macOS: the heap window grown before this list records anything)
     gmem_pieces_sync();  // (a dma-buf window binding only pools' pieces: the pieces of pools made since, bound)
     PROF_T0();
@@ -8820,3 +9011,64 @@ bool renderer_batched(void) {
     }
     return on;
 }
+
+// ------------------------------------------------------------------ in-between frames: frames.c's side
+// The frame just presented, and the one before: both noted whole, nothing they use gone since, about the same draws.
+// Then each of its draws is paired with the same one a frame earlier - the same program, primitives and targets, the
+// n-th such draw with the n-th - and true.
+static int fg_key_cmp(const void *a, const void *b) {
+    const uint64_t *x = a, *y = b;
+    return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1];
+}
+bool fg_frame_pair(uint32_t *paired, uint32_t *ndraw) {
+    FgFrame *c = &fg_frames[fg_cur], *b = FG_BEFORE(1);
+    *paired = 0, *ndraw = (uint32_t)c->ndraw;
+    if (!c->whole || !b->whole || atomic_load(&g_fg_spoiled) || !c->ndraw || !b->ndraw || !c->ntops) return false;
+    if (c->ndraw > b->ndraw * 2 + 16 || b->ndraw > c->ndraw * 2 + 16) return false;  // (another scene)
+    uint64_t (*kc)[2] = malloc(c->ndraw * 16), (*kb)[2] = malloc(b->ndraw * 16);
+    if (!kc || !kb) { free(kc), free(kb); return false; }
+    for (uint64_t i = 0; i < c->ndraw; i++) kc[i][0] = c->draw[i].key, kc[i][1] = i, c->draw[i].prev = -1;
+    for (uint64_t i = 0; i < b->ndraw; i++) kb[i][0] = b->draw[i].key, kb[i][1] = i;
+    qsort(kc, c->ndraw, 16, fg_key_cmp);
+    qsort(kb, b->ndraw, 16, fg_key_cmp);
+    uint64_t i = 0, j = 0;
+    while (i < c->ndraw && j < b->ndraw) {
+        if (kc[i][0] < kb[j][0]) i++;
+        else if (kc[i][0] > kb[j][0]) j++;
+        else c->draw[kc[i][1]].prev = (int32_t)kb[j][1], i++, j++, (*paired)++;
+    }
+    free(kc), free(kb);
+    return *paired * 2 >= c->ndraw;  // (most of it paired: the same scene)
+}
+
+// The noted frame drawn again into the game's targets, t of the way from the frame before (t: 0 - 1)
+void fg_draw_again(float t) {
+    FgFrame *c = &fg_frames[fg_cur];
+    vk_end_pass();
+    fg_replay = true, fg_t = t, fg_ndraws = 0, fg_draw_at = -1;
+    for (uint64_t i = 0; i < c->ntops; i++) exec_list((uint64_t)(uintptr_t)(c->lists + c->tops[i]), 0);
+    vk_end_pass();
+    fg_replay = false, fg_draw_at = -1;
+}
+
+// The next frame is noted from now on (over the one before last)
+void fg_frame_next(void) {
+    fg_cur = (fg_cur + 1) % 3;
+    FgFrame *f = &fg_frames[fg_cur];
+    f->nlists = f->ntops = f->ndraw = f->ncb = f->ndata = 0;
+    f->whole = atomic_load(&g_fg_noting);
+    fg_draw_at = -1;
+    atomic_store(&g_fg_spoiled, false);
+}
+
+// The renderer's state is one thread's at a time: the game's (its NVN calls, runtime/arm32.c) and frames.c's presenter
+static pthread_mutex_t g_render_mutex;
+static pthread_once_t g_render_once = PTHREAD_ONCE_INIT;
+static void render_mutex_init(void) {
+    pthread_mutexattr_t a;
+    pthread_mutexattr_init(&a);
+    pthread_mutexattr_settype(&a, PTHREAD_MUTEX_RECURSIVE);
+    pthread_mutex_init(&g_render_mutex, &a);
+}
+void vk_render_lock(void) { pthread_once(&g_render_once, render_mutex_init); pthread_mutex_lock(&g_render_mutex); }
+void vk_render_unlock(void) { pthread_mutex_unlock(&g_render_mutex); }

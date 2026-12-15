@@ -290,8 +290,10 @@ NVN(nvnMemoryPoolInitialize) {
     SET_HOST(A(0), p);
     RET(1);
 }
+extern _Atomic bool g_fg_spoiled;  // runtime/nvn/vulkan/exec.c: the noted frames can't be drawn again
 NVN(nvnMemoryPoolFinalize) {
     NvnPool *p = HOST(NvnPool, A(0));
+    g_fg_spoiled = true;  // (in-between frames: what the noted frames read from it may be gone)
     if (pool_log() || getenv("LARECOMP_LOG_POOL_FINALIZE"))
         LOG("[pool] finalize guest %llx (%llx +%llx) from %llx\n", (unsigned long long)A(0), p ? (unsigned long long)p->storage : 0,
             p ? (unsigned long long)p->size : 0, (unsigned long long)(g_guest.a32 ? c->r[14] : c->x[30]));
@@ -863,7 +865,11 @@ NVN(nvnSamplerPoolRegisterSamplerBuilder) {
 
 // ================================================================== programs
 NVN(nvnProgramInitialize) { void *p = calloc(1, sizeof(NvnProgram)); nvn_live_add(p); SET_HOST(A(0), p); RET(1); }
-NVN(nvnProgramFinalize) { NvnProgram *p = HOST(NvnProgram, A(0)); if (nvn_live_take(p, "program", A(0))) free(p); SET_HOST(A(0), 0); }
+NVN(nvnProgramFinalize) {
+    NvnProgram *p = HOST(NvnProgram, A(0));
+    if (nvn_live_take(p, "program", A(0))) free(p), g_fg_spoiled = true;
+    SET_HOST(A(0), 0);
+}
 NVN(nvnProgramSetDebugLabel) { (void)c; }
 NVN(nvnProgramSetSampleShading) { (void)c; }
 NVN(nvnProgramSetSubroutineLinkage) { RET(1); }
@@ -1013,7 +1019,10 @@ NVN(nvnQueuePresentTexture) {
     extern void game_pace_present(int interval);  // runtime/hle/game.c: the frame's vsync deadline
     static int force = -1;  // (test) LARECOMP_PRESENT_INTERVAL=<n>: the pacing as if the game had asked for n
     if (force < 0) force = getenv("LARECOMP_PRESENT_INTERVAL") ? atoi(getenv("LARECOMP_PRESENT_INTERVAL")) : 0;
+    extern void vk_render_lock(void), vk_render_unlock(void);  // (the wait: the presenter may show pictures meanwhile)
+    vk_render_unlock();
     game_pace_present(force ? force : w->interval);
+    vk_render_lock();
     extern void backend_present_crop(const int crop[4]);  // (vulkan/device.c: the part of the texture the game shows)
     backend_present_crop(w->crop);
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));

@@ -171,7 +171,7 @@ bool settings_on_steam_deck(void) {
 // bandwidth with the CPU: Performance turns the texture filtering down and leaves SMAA off.
 void settings_steam_deck_preset(int fps) {
     bool quality = fps == 30, handheld = !quality;
-    g_settings.frame_rate = quality ? 30 : 60;
+    g_settings.frame_rate = 60;  // (the game's own; in-between frames cost the Deck's GPU more than they show)
     // Performance: the Switch's handheld mode at the screen's resolution - its 3D at 1152 x 648 instead of 1600 x 900,
     // and its tiled lighting, a compute pass over every one of the game's pixels whatever the internal resolution,
     // half the work (14 -> 7.4 ms on Overlook Tower 2F). Uncapped there: 81 fps (75% gave only 3.5% more than Match).
@@ -247,13 +247,13 @@ void settings_load(void) {
         else if (!strcmp(key, "show_fps")) g_settings.show_fps = atoi(val) != 0;
         else if (!strcmp(key, "game_fps")) {
             int f = atoi(val);
-            g_settings.frame_rate = f == 60 || f == 90 || f == 120 || f == 144 ? f : 30;
+            g_settings.frame_rate = f == 90 || f == 120 || f == 144 || f == 165 || f == 240 ? f : 60;
         }
         else if (!strcmp(key, "frame_rate")) {
             // (before 2026-11-29 the presenting rate, the game running at half of it: 30 and 60 kept the game's speed
             // - 30 is its own now - and 90 or 120 sped it up, which the 60 FPS mod now does properly)
-            int r = atoi(val);
-            g_settings.frame_rate = r == 90 || r == 120 || r == 0 ? 60 : 30;
+            (void)val;
+            g_settings.frame_rate = 60;
         }
         else if (!strcmp(key, "vsync")) {  // (before vsync_mode, which says more, when it's there)
             g_settings.vsync = atoi(val) != 0;

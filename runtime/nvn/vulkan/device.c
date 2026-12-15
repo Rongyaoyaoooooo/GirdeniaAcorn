@@ -1442,6 +1442,8 @@ void ui_window_init(void) {
     pthread_create(&t, NULL, pc_saver, NULL);
     pthread_detach(t);
     vk_shader_record_init();
+    extern void vk_textures_warm(void);  // textures.c: the ASTC decoder (and BC7 encoder) built ahead
+    vk_textures_warm();
     // (Video > Pre-load shaders: while the start screen is up) - when the game is set up. Before Setup the shipped
     // shader list can't read the game's files: a pre-load then found nothing and ran once for the whole session, the
     // first one after Setup (issue #8: an 8 s freeze in the castle). The start screen starts it once Setup is done.

@@ -370,14 +370,21 @@ static uint64_t vram_mb(void) {  // the largest device-local heap (a card's own 
             best = mp->memoryHeaps[i].size;
     return best >> 20;
 }
-static bool astc_as_bc7(void) {
-    static int env = -2;
+static bool compact_wanted(int *env_out, int *mode_out, bool *igpu_out, uint64_t *mb_out, bool *small_out) {
+    static _Atomic int env = -2;
     if (env == -2) env = getenv("LARECOMP_ASTC_BC7") ? atoi(getenv("LARECOMP_ASTC_BC7")) != 0 : -1;
     int mode = env >= 0 ? (env ? COMPACT_TEX_ON : COMPACT_TEX_OFF) : g_settings.compact_textures;
     bool igpu = g_vk.props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
     uint64_t mb = igpu ? 0 : vram_mb();
     bool small = !igpu && mb < COMPACT_VRAM_MB;
-    bool on = mode == COMPACT_TEX_ON || (mode == COMPACT_TEX_AUTO && (igpu || small)) || g_compact_forced;
+    if (env_out) *env_out = env, *mode_out = mode, *igpu_out = igpu, *mb_out = mb, *small_out = small;
+    return mode == COMPACT_TEX_ON || (mode == COMPACT_TEX_AUTO && (igpu || small)) || g_compact_forced;
+}
+static bool astc_as_bc7(void) {
+    int env, mode;
+    bool igpu, small;
+    uint64_t mb;
+    bool on = compact_wanted(&env, &mode, &igpu, &mb, &small);
     static int said = -1;
     if (on != said) {
         said = on;
@@ -399,6 +406,24 @@ static bool astc_as_bc7(void) {
         if (!ok) LOG("[astc] compact textures: no BC7 here - ASTC textures as RGBA8\n");
     }
     return ok;
+}
+
+// The ASTC decoder's compute pipeline, and the BC7 encoder's when compact textures are on, built on a thread of their
+// own as the renderer starts (the start screen): built the first time a texture needed them, they held the game up -
+// 0.9 s on a Steam Deck's first start, entering the world map. A texture that comes before they're done waits for them.
+static void *warm_thread(void *arg) {
+    (void)arg;
+    plat_thread_background();
+    uint64_t t0 = plat_now_ns();
+    bool dec = vk_astc_gpu_ready(), enc = dec && compact_wanted(NULL, NULL, NULL, NULL, NULL) && vk_bc7_gpu_ready();
+    LOG("[astc] built ahead in %llu ms: the decoder%s\n", (unsigned long long)((plat_now_ns() - t0) / 1000000),
+        !dec ? " (not available)" : enc ? " and the BC7 encoder" : "");
+    return NULL;
+}
+void vk_textures_warm(void) {
+    if (getenv("LARECOMP_NO_ASTC_WARM")) return;
+    pthread_t t;
+    if (pthread_create(&t, NULL, warm_thread, NULL) == 0) pthread_detach(t);
 }
 
 static void create_image(NvnTexture *t, TexBackend *b, bool render) {

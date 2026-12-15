@@ -6,6 +6,8 @@
 // result is the same bytes (LARECOMP_ASTC_SELFTEST=<blocks> compares the two on random blocks of every footprint at
 // startup). LARECOMP_ASTC_CPU=1: the CPU decoder instead.
 #include <math.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -352,7 +354,8 @@ static const char *const astc_glsl =
     "    }\n"
     "}\n";
 
-static int state;  // 0 not tried yet, 1 ready, -1 unavailable (the CPU decoder then)
+static _Atomic int state;  // 0 not tried yet, 1 ready, -1 unavailable (the CPU decoder then)
+static pthread_mutex_t build_lock = PTHREAD_MUTEX_INITIALIZER;  // (vk_astc_gpu_warm's thread and the renderer's)
 static VkPipeline pipe;
 static VkPipelineLayout layout;
 static VkDescriptorSetLayout set_layout;
@@ -362,9 +365,20 @@ static VkDescriptorSet cur_set;  // the set vk_astc_gpu_bind made for the span b
 
 typedef struct { uint32_t in_off, out_off, w, h, bw, bh, srgb, bx, nblk; } Push;
 
+static bool astc_build(void);
+// The decoder's pipeline, built the first time it's asked for (or ahead: vk_astc_gpu_warm). A caller that comes while
+// another thread builds it waits for that build.
 bool vk_astc_gpu_ready(void) {
-    if (state) return state > 0;
-    state = -1;
+    int s = atomic_load(&state);
+    if (s) return s > 0;
+    pthread_mutex_lock(&build_lock);
+    if (!atomic_load(&state)) atomic_store(&state, astc_build() ? 1 : -1);
+    s = atomic_load(&state);
+    pthread_mutex_unlock(&build_lock);
+    return s > 0;
+}
+
+static bool astc_build(void) {
     if (getenv("LARECOMP_ASTC_CPU")) { LOG("[astc] decoded on the CPU (LARECOMP_ASTC_CPU)\n"); return false; }
     size_t n = 0;
     uint32_t *spv = vk_glsl_to_spirv(astc_glsl, STAGE_COMPUTE, "astc_decode", &n);
@@ -399,7 +413,6 @@ bool vk_astc_gpu_ready(void) {
     astc_tables(tab);
     memcpy(info.pMappedData, tab, sizeof tab);
     vmaFlushAllocation(g_vk.vma, tab_mem, 0, VK_WHOLE_SIZE);
-    state = 1;
     LOG("[astc] decoded on the GPU (compute)\n");
     return true;
 }
@@ -706,15 +719,25 @@ static const char *const bc7_glsl =
     "    d[at] = o.x; d[at + 1u] = o.y; d[at + 2u] = o.z; d[at + 3u] = o.w;\n"
     "}\n";
 
-static int bc7_state;  // 0 not tried yet, 1 ready, -1 unavailable (RGBA8 then)
+static _Atomic int bc7_state;  // 0 not tried yet, 1 ready, -1 unavailable (RGBA8 then)
+static pthread_mutex_t bc7_build_lock = PTHREAD_MUTEX_INITIALIZER;
 static VkPipeline bc7_pipe;
 static VkPipelineLayout bc7_layout;
 static VkDescriptorSetLayout bc7_set_layout;
 typedef struct { uint32_t in_off, out_off, w, h, bx, nblk, opts; } Bc7Push;  // opts: 1 mode 1 tried
 
-bool vk_bc7_gpu_ready(void) {
-    if (bc7_state) return bc7_state > 0;
-    bc7_state = -1;
+static bool bc7_build(void);
+bool vk_bc7_gpu_ready(void) {  // (as vk_astc_gpu_ready)
+    int s = atomic_load(&bc7_state);
+    if (s) return s > 0;
+    pthread_mutex_lock(&bc7_build_lock);
+    if (!atomic_load(&bc7_state)) atomic_store(&bc7_state, bc7_build() ? 1 : -1);
+    s = atomic_load(&bc7_state);
+    pthread_mutex_unlock(&bc7_build_lock);
+    return s > 0;
+}
+
+static bool bc7_build(void) {
     if (!vk_astc_gpu_ready()) return false;  // (the texels it encodes come from the compute decoder)
     size_t n = 0;
     uint32_t *spv = vk_glsl_to_spirv(bc7_glsl, STAGE_COMPUTE, "bc7_encode", &n);
@@ -737,7 +760,6 @@ bool vk_bc7_gpu_ready(void) {
     VkResult r = vkCreateComputePipelines(g_vk.dev, g_vk.pcache, 1, &ci, NULL, &bc7_pipe);
     vkDestroyShaderModule(g_vk.dev, m, NULL);
     if (r != VK_SUCCESS) { LOG("[astc] BC7 encoder pipeline failed (%d): ASTC textures stay RGBA8\n", r); return false; }
-    bc7_state = 1;
     LOG("[astc] ASTC textures kept as BC7 (encoded on the GPU after decoding: a quarter of RGBA8's memory)\n");
     return true;
 }

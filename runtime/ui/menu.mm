@@ -946,8 +946,8 @@ static void tab_cheats_pikmin(void) {
     opt_begin("##cheats", ImGui::GetFontSize() / 34);
     opt_section("Cheats");
     if (opt_toggle("Infinite lives", &g_settings.cheat_inf_lives, false,
-                   "Every player has 99 lives, and keeps them: a life lost is given back at once. Saved with the game as "
-                   "the lives are."))
+                   "Player 1 has 99 lives, and keeps them: a life lost is given back at once. Saved with the game as the "
+                   "lives are."))
         settings_save();
     if (opt_toggle("Stop the course timer", &g_settings.cheat_stop_time, false,
                    "The time left in a course stays where it is: it never runs out. Each course starts with its own time "

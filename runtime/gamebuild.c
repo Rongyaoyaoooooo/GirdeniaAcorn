@@ -431,6 +431,15 @@ bool gamebuild_run(const char *game_dir, const GameBuildOpts *o, char *why, size
                 }
             }
             if (g->exit != 0) gens_done = false;
+            if (g->exit == 0) {  // (done: every file it wrote, whether or not a progress line named the last ones)
+                char probe[1100];
+                struct stat st;
+                for (;;) {
+                    snprintf(probe, sizeof probe, "%s" SEP "%s_%03d.c", g->out, g->name, g->files);
+                    if (stat(probe, &st) != 0) break;
+                    g->files++;
+                }
+            }
             for (; queued[i] < g->files; queued[i]++) {
                 char src[1100], stem[64];
                 snprintf(stem, sizeof stem, "%s_%03d", g->name, queued[i]);

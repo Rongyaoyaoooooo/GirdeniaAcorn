@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Liftoff
+Comment=Pikmin 1 and 2, recompiled (bring your own game files)
+Exec=liftoff
+Icon=liftoff
+Categories=Game;
+Terminal=false

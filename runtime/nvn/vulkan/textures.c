@@ -198,7 +198,9 @@ static bool tex_scalable(const NvnTexture *t) {
     static int no_scale = -1;
     if (no_scale < 0) no_scale = getenv("LARECOMP_NO_SCALE") != NULL;
     if (no_scale) return false;
-    if (t->target != 1 || t->samples > 1 || !(t->flags & 8) || t->width < 32 || t->height < 16) return false;
+    // (render targets: COMPRESSIBLE, 8; and the window's own textures - New Super Mario Bros. U Deluxe copies its finished
+    // canvas into them, which at their own size kept a 4K picture at 1080p, then upscaled)
+    if (t->target != 1 || t->samples > 1 || (!(t->flags & 8) && !t->window) || t->width < 32 || t->height < 16) return false;
     static int small = -1;
     if (small < 0) small = getenv("LARECOMP_SCALE_SMALL") != NULL;
     if (t->width < 480 && !small) return false;

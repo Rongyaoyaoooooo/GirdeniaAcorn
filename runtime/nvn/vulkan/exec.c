@@ -6673,11 +6673,13 @@ static bool copy_instead_of_stretch(const Prog *pr, uint64_t fs_hash) {
     return true;
 }
 
+static void world_after_draw(void);
 static void draw(CmdRec *r, bool indexed) {
     if (g_fg_noting || fg_replay) fg_note_draw(r);
     PROF_T0();
     draw_(r, indexed);
     PROF_ADD(prof_draw);
+    world_after_draw();
 }
 static uint64_t prof_tp_;
 static void draw_(CmdRec *r, bool indexed) {
@@ -9072,3 +9074,92 @@ static void render_mutex_init(void) {
 }
 void vk_render_lock(void) { pthread_once(&g_render_once, render_mutex_init); pthread_mutex_lock(&g_render_mutex); }
 void vk_render_unlock(void) { pthread_mutex_unlock(&g_render_mutex); }
+
+// ------------------------------------------------------------------ HDR: the world without the HUD
+// New Super Mario Bros. U Deluxe composites its world into a canvas of its own (fragment shader hash WORLD_FS), draws the
+// HUD over it, and copies the canvas into the window texture. With frames going out as HDR, the canvas is copied right
+// after that composite: the presented picture's world (TexBackend.world, with mipmaps), where the present lifts what's
+// bright and stands out past paper white (shaders.c present_hdr.frag) and leaves the HUD at its own white.
+#define WORLD_FS 0xcaafe931159e3f1cull
+typedef struct { VkImage image; VmaAllocation mem; TexBackend back; } WorldImg;
+static WorldImg g_world_work;  // this frame's copy (no mipmaps)
+static bool g_world_done;      // made this frame
+static void world_make(WorldImg *w, VkFormat f, uint32_t wd, uint32_t ht, uint32_t levels) {
+    if (w->image && (w->back.width != wd || w->back.height != ht || w->back.format != f || w->back.levels != levels)) {
+        vk_views_forget(&w->back);
+        vk_defer_image(w->image, w->mem);
+        memset(w, 0, sizeof *w);
+    }
+    if (w->image) return;
+    VkImageCreateInfo ii = {.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO, .imageType = VK_IMAGE_TYPE_2D, .format = f, .extent = {wd, ht, 1},
+                            .mipLevels = levels, .arrayLayers = 1, .samples = VK_SAMPLE_COUNT_1_BIT, .tiling = VK_IMAGE_TILING_OPTIMAL,
+                            .usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT};
+    VmaAllocationCreateInfo ai = {.usage = VMA_MEMORY_USAGE_AUTO, .flags = VMA_ALLOCATION_CREATE_DEDICATED_MEMORY_BIT};
+    VK_CHECK(vmaCreateImage(g_vk.vma, &ii, &ai, &w->image, &w->mem, NULL));
+    TexBackend *b = &w->back;
+    memset(b, 0, sizeof *b);
+    b->image = w->image, b->mem = w->mem, b->format = f, b->base_type = VK_IMAGE_VIEW_TYPE_2D, b->aspect = VK_IMAGE_ASPECT_COLOR_BIT;
+    b->width = wd, b->height = ht, b->depth = b->layers = b->samples = 1, b->levels = levels, b->refs = 1;
+    b->gpu_owned = b->uploaded = true, b->sx = b->sy = 1;
+    VkImageMemoryBarrier m = {.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER, .srcAccessMask = 0,
+                              .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT, .oldLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+                              .newLayout = VK_IMAGE_LAYOUT_GENERAL, .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED,
+                              .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED, .image = w->image, .subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, levels, 0, 1}};
+    vkCmdPipelineBarrier(vk_cmd(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, NULL, 0, NULL, 1, &m);
+}
+static void world_after_draw(void) {
+    if (g_world_done || g_cur_fs_hash != WORLD_FS || g_vk.hdr_out == HDR_OUT_NONE || !st.rt.color[0] || ENV("LARECOMP_HDR_NO_WORLD")) return;
+    TexBackend *src = vk_tex(st.rt.color[0], true);
+    if (!src || !src->image || src->samples != 1) return;
+    vk_end_pass();
+    VkCommandBuffer cb = vk_cmd();
+    world_make(&g_world_work, src->format, src->width, src->height, 1);
+    vk_full_barrier(cb);
+    const VkImageCopy r = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1},
+                           .extent = {src->width, src->height, 1}};
+    vkCmdCopyImage(cb, src->image, VK_IMAGE_LAYOUT_GENERAL, g_world_work.image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    vk_full_barrier(cb);
+    g_world_done = true;
+    static int said;
+    if (!said++) LOG("[hdr] the world without the HUD: the game's canvas %ux%u (format %d) after its composite\n", src->width,
+                     src->height, (int)src->format);
+}
+
+// The picture b gets this frame's world, copied into `to` with mipmaps; none (NULL) when the frame had none or isn't
+// HDR. Starts the next frame over.
+WorldImg *vk_world_new(void) { return calloc(1, sizeof(WorldImg)); }
+void vk_world_free(WorldImg *w) {
+    if (!w) return;
+    if (w->image) vk_views_forget(&w->back), vk_defer_image(w->image, w->mem);
+    free(w);
+}
+void vk_world_attach(TexBackend *b, WorldImg *to) {
+    bool have = g_world_done && g_world_work.image && b && g_world_work.back.width == b->width && g_world_work.back.height == b->height;
+    if (g_world_done && !have) {
+        static int said;
+        if (said++ < 3) LOG("[hdr] the world (%ux%u) isn't the presented picture's size (%ux%u): not used\n", g_world_work.back.width,
+                            g_world_work.back.height, b ? b->width : 0, b ? b->height : 0);
+    }
+    g_world_done = false;
+    if (!b) return;
+    b->world = NULL;
+    if (!have || !to) return;
+    uint32_t w = b->width, h = b->height, levels = 1;
+    while (levels < 7 && (w >> levels) && (h >> levels)) levels++;
+    VkCommandBuffer cb = vk_cmd();
+    vk_end_pass();
+    world_make(to, g_world_work.back.format, w, h, levels);
+    const VkImageCopy r = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, .extent = {w, h, 1}};
+    vkCmdCopyImage(cb, g_world_work.image, VK_IMAGE_LAYOUT_GENERAL, to->image, VK_IMAGE_LAYOUT_GENERAL, 1, &r);
+    const VkMemoryBarrier m = {.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER, .srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT,
+                               .dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT};
+    for (uint32_t l = 1; l < levels; l++) {
+        vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, NULL, 0, NULL);
+        const VkImageBlit q = {.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l - 1, 0, 1}, .dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1},
+                               .srcOffsets = {{0, 0, 0}, {(int32_t)(w >> (l - 1)), (int32_t)(h >> (l - 1)), 1}},
+                               .dstOffsets = {{0, 0, 0}, {(int32_t)(w >> l), (int32_t)(h >> l), 1}}};
+        vkCmdBlitImage(cb, to->image, VK_IMAGE_LAYOUT_GENERAL, to->image, VK_IMAGE_LAYOUT_GENERAL, 1, &q, VK_FILTER_LINEAR);
+    }
+    vkCmdPipelineBarrier(cb, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 1, &m, 0, NULL, 0, NULL);
+    b->world = &to->back;
+}

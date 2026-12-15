@@ -978,7 +978,12 @@ NVN(nvnWindowInitialize) {
     NvnWindow *w = calloc(1, sizeof *w);
     w->num = (int)G(uint32_t, A(1), 0x10);
     if (w->num > 8) w->num = 8;
-    for (int i = 0; i < w->num; i++) w->textures[i] = gptr_i(G(uint64_t, A(1), 0x18), i);
+    for (int i = 0; i < w->num; i++) {
+        w->textures[i] = gptr_i(G(uint64_t, A(1), 0x18), i);
+        NvnTexture *t = w->textures[i] ? HOST(NvnTexture, w->textures[i]) : NULL;
+        if (t) t->window = true, LOG("[nvn] window texture %d: %ux%u format %#x flags %#x%s\n", i, t->width, t->height, t->format,
+                                     t->flags, t->backend ? " (backend made already)" : "");
+    }
     w->interval = (int)G(uint32_t, A(1), 0x20);
     w->active = G(uint32_t, A(1), 0x24) ? (int)G(uint32_t, A(1), 0x24) : w->num;
     SET_HOST(A(0), w);

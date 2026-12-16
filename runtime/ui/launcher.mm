@@ -1,7 +1,7 @@
 // Start screen, shown before a game boots: Reluxe's name in flowers over the picked game's ground, a glass bubble per game
 // (reluxe_ui.h), and a row with Settings, Buy Me a Coffee and Quit. A bubble plays its game; until that game is set up it
 // asks for the player's own files instead. Nothing of the games ships with Reluxe: the player picks the folder with
-// their own game files (v1.1.0), we check the main module's build id, copy the files and build the game code.
+// their own game files (v1.0.0), we check the main module's build id, copy the files and build the game code.
 //
 // Skipped with --play, LARECOMP_NO_LAUNCHER=1, or any scripted test run (LARECOMP_INPUT): tests boot straight in.
 // The in-game menu's "Quit to Start Screen" comes back here without leaving the process (runtime/main.c reboots the game).
@@ -104,7 +104,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.1g"
+#define LARECOMP_VERSION "v0.0.1"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -471,7 +471,7 @@ static bool take_copy(const std::string &from) {
 }
 
 // A .nup game package (runtime/nup.c: the game's files packed, nothing encrypted) chosen instead of the folders: its
-// v1.1.0 title's exefs and romfs unpacked into Reluxe's copy, as a folder's are copied, then the same checks
+// v1.0.0 title's exefs and romfs unpacked into Reluxe's copy, as a folder's are copied, then the same checks
 static void nup_progress(uint64_t done, uint64_t total) { g_total = total, g_done = done; }
 static bool take_package(const std::string &path) {
     rt_remove_game_files(g_root.c_str());  // (an earlier or interrupted setup's; removes the folder too)

@@ -642,7 +642,7 @@ static void *send_thread(void *arg) {
                (double)((sent_bytes + 1023) / 1024), gist_url);
     str_cat(&body, f->setup[0] ? f->setup : "_No response_");
     str_printf(&body, "\n\n### Screenshots or video\n\n_No response_\n\n### Before you send it\n\n"
-               "- [X] I set Reluxe up from my own copy of the game with its version 1.1.0 update\n"
+               "- [X] I set Reluxe up from my own copy of New Super Mario Bros. U Deluxe (version 1.0.0)\n"
                "- [X] The log I attached is from the play session where the problem happened, not from a later start of "
                "Reluxe (I checked its date and time)\n"
                "- [%c] I looked at the open issues, and this one isn't there yet\n\n"

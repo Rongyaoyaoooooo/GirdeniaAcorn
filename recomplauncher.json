@@ -59,6 +59,10 @@
           "if": "{install}/reluxe.exe"
         },
         {
+          "path": "{install}/user/reluxe.ini",
+          "if": "{install}/Reluxe.AppImage"
+        },
+        {
           "path": "{local}/reluxe/user/reluxe.ini"
         }
       ]
@@ -392,6 +396,10 @@
         "if": "{install}/reluxe.exe"
       },
       {
+        "path": "{install}/user/reluxe/save",
+        "if": "{install}/Reluxe.AppImage"
+      },
+      {
         "path": "{local}/reluxe/user/reluxe/save"
       }
     ],
@@ -401,6 +409,10 @@
         "if": "{install}/reluxe.exe"
       },
       {
+        "path": "{install}/user/logs",
+        "if": "{install}/Reluxe.AppImage"
+      },
+      {
         "path": "{local}/reluxe/user/logs"
       }
     ],
@@ -408,6 +420,10 @@
       {
         "path": "{install}",
         "if": "{install}/reluxe.exe"
+      },
+      {
+        "path": "{install}",
+        "if": "{install}/Reluxe.AppImage"
       },
       {
         "path": "{local}/reluxe"

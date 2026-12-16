@@ -4,7 +4,7 @@
 [![downloads](https://img.shields.io/github/downloads/gminustwo/reluxe/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/reluxe/releases)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
-**Reluxe** runs *New Super Mario Bros. U Deluxe* (Nintendo Switch, 2019) natively on a PC. The game's code - 32-bit
+**Reluxe** runs *New Super Mario Bros. U Deluxe* (Nintendo Switch, 2019) natively on Windows, Linux and the Steam Deck. The game's code - 32-bit
 ARM - is statically recompiled to run on the computer's processor, and its NVN graphics run on Vulkan.
 
 Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature requests on
@@ -20,8 +20,9 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
 > **Bug reports:**
 >
 > Use the **Bug report** form on [Issues](https://github.com/gminustwo/reluxe/issues/new/choose) and attach the log of
-> the run where the problem happened: each start writes a new one in the `user\logs` folder next to `reluxe.exe`,
-> named by its date and time (`reluxe_2026-12-14_19-30-05.log`). [Reporting a problem](#reporting-a-problem) says more.
+> the run where the problem happened: each start writes a new one in the `user\logs` folder next to `reluxe.exe` (on
+> Linux and the Steam Deck, `user/logs` next to the AppImage), named by its date and time
+> (`reluxe_2026-12-14_19-30-05.log`). [Reporting a problem](#reporting-a-problem) says more.
 
 ## Features
 
@@ -35,8 +36,7 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   display's resolution; V-Sync off, mailbox, FIFO or FIFO relaxed
 - A Steam Deck's 16:10 screen filled: the game keeps its whole height and a little of its sides is left off, nothing
   stretched; the HUD and menus keep their shape and move out to the screen's top and bottom (in Steam's Game Mode it
-  starts fullscreen). Wider screens (21:9,
-  32:9) show the game's 16:9 with bars for now (Original 16:9 is an option)
+  starts fullscreen). Wider screens (21:9, 32:9) show the game's 16:9 with bars for now (Original 16:9 is an option)
 - HDR: the bright parts of the world - the sun on the clouds, fire, lava, glints - go past paper white up to your
   display's peak, while the HUD stays at its own white; peak, paper white and HUD brightness settings
 - Gameplay tab: save after every course (on by default; the game saves as it does after a tower or castle), retry
@@ -60,6 +60,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
 ## Requirements
 
 - **Windows:** Windows 10 or 11, 64-bit
+- **Linux and Steam Deck:** a 64-bit x86 Linux with glibc 2.35 or newer (Ubuntu 22.04 or newer; a Steam Deck's
+  SteamOS is fine), and its Vulkan driver (Mesa's RADV on AMD, NVIDIA's own)
 - A graphics card with a Vulkan 1.3 driver (any current NVIDIA, AMD or Intel driver). A 64-bit x86 CPU with SSE4.2;
   AVX2 (2013 or newer) runs the game code faster
 - 8 GB of RAM, and about 4 GB of disk once set up (the game files and the recompiled game)
@@ -80,13 +82,22 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
    Prelaunch).
 3. Press **Play**.
 
+### Linux and Steam Deck
+
+1. Download `Reluxe-<version>-linux-x86_64.AppImage` from [Releases](https://github.com/gminustwo/reluxe/releases)
+   and put it in a folder of its own (e.g. `~/Games/Reluxe`): its game files, saves, settings and logs go next to it.
+2. Make it executable (Properties > Permissions > "Is executable", or `chmod +x Reluxe-*.AppImage`) and run it. Setup
+   is the same as on Windows.
+3. Steam Deck: in Desktop Mode, add the AppImage to Steam (Add a Non-Steam Game) to play it in Game Mode, where it
+   starts fullscreen and fills the Deck's 16:10 screen. [docs/linux.md](docs/linux.md) has more.
+
 Everything Reluxe writes - game files, saves, settings (`reluxe.ini`), logs - stays in its own folder: saves and
-logs in `user` next to `reluxe.exe`.
+logs in `user` next to `reluxe.exe` or the AppImage.
 
 ### Updating
 
 The start screen checks for a new version and offers it: **Update now** downloads and installs it in place - your
-shortcuts (Steam, Playnite) keep working - and Reluxe restarts by itself. Your game files, saves and settings stay; if
+shortcuts (Steam, Playnite) keep working; on Linux the AppImage replaces itself - and Reluxe restarts by itself. Your game files, saves and settings stay; if
 the new version needs the game code built again, the start screen does that from the game files already there. The
 check only asks GitHub for the newest release; turn it off in Settings > Prelaunch (Check for updates).
 
@@ -117,12 +128,13 @@ hand:
 - **What happened and where**: the world and course (or the world map, menu, cutscene or start screen), the moment,
   whether it happens every time, and how to get there.
 - **The log (required)**: a bug report needs the log of the run where the problem happened. Each start of Reluxe
-  writes a new log in the `user\logs` folder next to `reluxe.exe`, named by the date and time it started
+  writes a new log in the `user\logs` folder next to `reluxe.exe` (Linux and Steam Deck: `user/logs` next to the
+  AppImage), named by the date and time it started
   (`reluxe_2026-12-14_19-30-05.log`), and keeps the newest 10, so starting it again doesn't overwrite the one you need:
   attach the one from the run with the problem. Drag it into the issue. It notes your build, your PC and graphics
   card, your settings and what you change, each course you enter, the frame rate, and how the run ended, each line
-  with the time. Nothing leaves your PC unless you attach it, and your home folder is written as `%USERPROFILE%`, so
-  your user name isn't in it.
+  with the time. Nothing leaves your PC unless you attach it, and your home folder is written as `%USERPROFILE%` (`~` on
+  Linux), so your user name isn't in it.
 - **Your setup**: the controller (and whether you start Reluxe through Steam or another launcher), your display,
   aspect ratio and frame rate, HDR, mods or a texture pack, your CPU and graphics card.
 - **A screenshot or a short video** for anything you can see.
@@ -145,8 +157,8 @@ files in `extracted/reluxe/` (`exefs` and `romfs`):
 
 ## Credits
 
-- Reluxe is built on Liftoff, the Pikmin port (its 32-bit ARM recompiler and runtime), which comes from
-  [PrimeRecomp](https://github.com/gminustwo/primerecomp) (MIT), itself a fork of
+- Reluxe is built on [Spaceship](https://github.com/gminustwo/spaceship), the Pikmin port (its 32-bit ARM recompiler
+  and runtime), which comes from [PrimeRecomp](https://github.com/gminustwo/primerecomp) (MIT), itself a fork of
   [LAS Recomp](https://github.com/peiikai/LASRecomp) (MIT).
 
 ## Legal
@@ -158,7 +170,7 @@ game.
 
 ## License
 
-Reluxe's code - LAS Recomp's, PrimeRecomp's, Liftoff's and the changes made for New Super Mario Bros. U Deluxe - is
+Reluxe's code - LAS Recomp's, PrimeRecomp's, Spaceship's and the changes made for New Super Mario Bros. U Deluxe - is
 open source under the [MIT License](LICENSE). Third-party components keep their own licenses: Dear ImGui (MIT), Vulkan
 Memory Allocator (MIT), SMAA (MIT), AMD FSR 1 (MIT), AMD's FSR API headers (MIT), bcdec (MIT), miniz (MIT), zstd (BSD),
 code ported from Ryujinx (MIT), the Baloo 2 font (SIL OFL 1.1), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically),

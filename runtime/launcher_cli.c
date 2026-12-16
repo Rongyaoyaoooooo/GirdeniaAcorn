@@ -106,9 +106,8 @@ bool app_cli_mark_done(const char *path, bool ready, const char *version) {
 
 void app_cli_help(void) {
     puts("Reluxe\n"
-         "  --title=<game>       reluxe1 (Pikmin 1, the default) or reluxe2 (Pikmin 2).\n"
          "  --prepare --game=<folder or .nup>\n"
-         "      Set up that game (v1.1.0) from its extracted exefs and romfs folders, or its .nup package,\n"
+         "      Set up the game (v1.0.0) from its extracted exefs and romfs folders, or its .nup package,\n"
          "      without a window; exit 0 when ready. Prints progress <0..1> <message>. Details:\n"
          "      reluxe-setup.log in the data folder.\n"
          "  --play               Start the prepared game directly.\n"

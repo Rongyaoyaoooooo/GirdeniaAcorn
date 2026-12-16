@@ -2959,8 +2959,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
         sp(&s, "uint gfind(uint g) { uint n = gmap[%d].x; for (uint i = 0u; i < n; i++) { uint o = g - gmap[i].x; "
                "if (g >= gmap[i].x && o < gmap[i].y) return gmap[i].z + (o >> 2); } return 0xFFFFFFFFu; }\n", GMAP_MAX);
     }
-    // (the ultrawide edge stretch reads rscale[0].x in the vertex epilogue: x_mode bit 1)
-    if (c->uses_rscale || (stage == STAGE_VERTEX && key && (key->x_mode & 2))) {
+    // (the ultrawide edge stretch reads rscale[0].x in the vertex epilogue: x_mode bit 1; a taller window's moved
+    // layout pane rscale[0].y and .w: bit 2)
+    if (c->uses_rscale || (stage == STAGE_VERTEX && key && (key->x_mode & 6))) {
         sp(&s, "layout(std140, set = %d, binding = 18) uniform RScale { vec4 rscale[%d]; };\n", set,
            key && (key->x_mode & 1) ? 66 : 65);  // ([65]: mirror mode's render target width)
         info->uses_rscale = true;
@@ -3123,6 +3124,8 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             sp(&s, "  { float ew_ = gl_Position.w, ex_ = ew_ != 0.0 ? gl_Position.x / ew_ : 0.0;\n"
                    "    gl_Position.x = abs(ex_) > 0.995 ? sign(ex_) * abs(ew_) : gl_Position.x / rscale[0].x; }\n");
         if (key && key->flip_y) sp(&s, "  gl_Position.y = -gl_Position.y;\n");
+        if (key && (key->x_mode & 4))  // a taller window's moved layout pane (shader.h ShaderKey.x_mode)
+            sp(&s, "  gl_Position.y = gl_Position.y * rscale[0].y + rscale[0].w * gl_Position.w;\n");
         if (key && (key->x_mode & 1)) sp(&s, "  gl_Position.x = -gl_Position.x;\n");
         if (key && key->depth_minus_one) sp(&s, "  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5f;\n");
         if (layer_out >= 0) sp(&s, "  gl_Layer = int(v%d[%d]);\n", layer_out >> 4, (layer_out >> 2) & 3);

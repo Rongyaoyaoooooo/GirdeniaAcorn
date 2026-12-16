@@ -1065,6 +1065,14 @@ void vk_game_rect(float r[4]) {
 // a corner of its 1920 x 1080 window textures and crops to it (runtime/services/am.c). Docked: the whole texture.
 static int g_present_crop[4];
 void backend_present_crop(const int crop[4]) { memcpy(g_present_crop, crop, sizeof g_present_crop); }
+// The size of the part of its image the game shows, when that's a corner of it (false: the whole): the renderer's
+// "whole screen" in it (exec.c ui_boxed)
+bool backend_present_crop_size(uint32_t *w, uint32_t *h) {
+    const int *cr = g_present_crop;
+    if (cr[0] != 0 || cr[1] != 0 || cr[2] <= 0 || cr[3] <= 0) return false;
+    *w = (uint32_t)cr[2], *h = (uint32_t)cr[3];
+    return true;
+}
 
 void backend_present(NvnTexture *t);
 void backend_present_window(NvnTexture *t);  // its picture in the window
@@ -1421,8 +1429,15 @@ void ui_window_init(void) {
     window = SDL_CreateWindow("Reluxe", win_w, win_h, wflags);
     if (!window) FATAL("SDL_CreateWindow: %s\n", SDL_GetError());
     rt_window_icon(window);
-    // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows
-    if (g_settings.fullscreen && !getenv("LARECOMP_WINDOW") && !getenv("LARECOMP_HIDDEN")) SDL_SetWindowFullscreen(window, true);
+    // the Fullscreen setting applies from the start screen on (not only once the game runs); test windows stay windows.
+    // Under gamescope - a Steam Deck's Game Mode - always: the screen shows one window anyway, and a window of the
+    // default 1280 x 720 was shown letterboxed in the Deck's 1280 x 800 - the game never saw its 16:10.
+    const char *desk = getenv("XDG_CURRENT_DESKTOP");
+    bool gamescope = getenv("GAMESCOPE_WAYLAND_DISPLAY") || (desk && strstr(desk, "gamescope"));
+    if ((g_settings.fullscreen || gamescope) && !getenv("LARECOMP_WINDOW") && !getenv("LARECOMP_HIDDEN")) {
+        SDL_SetWindowFullscreen(window, true);
+        if (gamescope && !g_settings.fullscreen) LOG("[display] under gamescope (Steam's Game Mode): fullscreen\n");
+    }
     create_instance();
 #ifdef VKGL
     if (g_vk.gl) {

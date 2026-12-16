@@ -122,6 +122,26 @@ static void game_ff_frame(void) {
 // waits for the frame's deadline the same way (runtime/hle/gvk.c vkQueuePresentKHR). A frame later than a few periods
 // starts the schedule over instead of rushing to catch up. The present is also the game's one known per-frame point:
 // the mods' Atmosphere cheats run there (runtime/hle/atmocheats.c).
+// Map View: B leaves it (main 0x36f7b4: the map's update asks the HUD's command object, main 0x6c7c2c, for its
+// "return" - action 3), but only with the HUD's Return button (N_Return_00, the object's 7th pane: main 0xe89e18 ->
+// +0xb40, panes from +0x35bc) at full alpha, and Map View's own HUD (main 0x6c3b44: the zoom panel, N_Zoom_00 - the
+// 10th - and no Return) never shows it: B did nothing and the player was stuck in Map View (a Steam Deck, 2026-12-15;
+// the PC alike). While the zoom panel is up and Return is hidden, Return's alpha is made full - it stays undrawn (its
+// visible flag clear), and B goes back to the map the game's own way.
+#define CMD_OBJ_PTR 0xe89e18u
+static void map_view_return(void) {
+    uint32_t g = *(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + CMD_OBJ_PTR);
+    if (g < 0x200000u || g >= 0xF0000000u) return;
+    uint32_t o = g + 0xb40;
+    volatile uint8_t *on = (volatile uint8_t *)(uintptr_t)(GUEST_WINDOW + o + 0x36b4);  // (each pane shown: 11)
+    uint32_t ret = *(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + o + 0x35bc + 6 * 4);
+    if (!on[9] || on[6] || ret < 0x200000u || ret >= 0xF0000000u) return;
+    volatile uint8_t *pane = (volatile uint8_t *)(uintptr_t)(GUEST_WINDOW + ret);
+    if ((pane[0x40] & 1) || pane[0x41] == 0xff) return;  // (shown, or already)
+    pane[0x41] = 0xff;
+    static int said;
+    if (!said++) LOG("[input] Map View: B goes back to the map (the hidden Return button counted as shown)\n");
+}
 static void projections_frame(void);
 void game_pace_present(int interval) {
     static int once;
@@ -137,6 +157,7 @@ void game_pace_present(int interval) {
     extern void cheats_frame(void);  // runtime/hle/cheats.c: the Cheats tab's, on the game's data
     cheats_frame();
     projections_frame();
+    if (g_guest.a32) map_view_return();
     {   // (test) LARECOMP_MEMSCAN: runtime/hle/memscan.c
         extern void memscan_frame(uint64_t);
         extern uint64_t renderer_present_count(void);
@@ -160,7 +181,12 @@ void game_pace_present(int interval) {
 // What these games have no hooks for yet
 int rt_skip_cinematics(void) { return 0; }
 int rt_fov(void) { return g_settings.fov; }
-bool game_in_play(void) { const char *p = g_place; return p && strstr(p, "course"); }  // (in a level)
+// (in a level: the place a course's, and its timer there - a course's own object, gone as it ends)
+bool game_in_play(void) {
+    extern uint32_t cheats_course_timer(void);
+    const char *p = g_place;
+    return p && strstr(p, "course") && cheats_course_timer();
+}
 bool game_played_recently(uint64_t frames) { (void)frames; return false; }
 uint64_t game_screens_seen_ns(void) { return 0; }
 void game_gui_screen(int *now, int *before) { *now = *before = 0; }
@@ -252,22 +278,37 @@ static void projections_frame(void) {
 // until it has been held long enough (6 s after the title's course loaded: the title takes a moment to take input).
 #define BTN_BIT(n) (1ull << (n))
 enum { GB_A = 0, GB_B, GB_X, GB_Y, GB_LSTICK, GB_RSTICK, GB_L, GB_R, GB_ZL, GB_ZR, GB_PLUS, GB_MINUS };
+// An L + R pressed sooner is kept and let through then (it was dropped: the player pressed again, or started some other
+// way). The game left the title without it (a scene change - rt_scene_switch32): the stick's button is let go - held
+// for a whole session, a Steam Deck's 2026-12-15 - and the game's spin stays on.
+static int g_spin_stage;  // 0 holding the stick's button, 1 L + R let through (a few frames more), 2 done
+static bool g_spin_early;  // (an L + R pressed before the 6 s: let through when they're up)
+static void spin_switch_title_left(void) {
+    if (g_spin_stage != 0 || !g_title_ns) return;
+    g_spin_stage = 2;
+    LOG("[input] the game left the title without L + R: the mid-air spin on the jump buttons stays on\n");
+}
 static uint64_t spin_switch(uint64_t b) {
-    static int stage;  // 0 holding the stick's button, 1 L + R let through (a few frames more), 2 done
     static int after;
+    int stage = g_spin_stage;
     if (stage == 2) return b;
-    if (stage == 0 && g_settings.spin_midair) { stage = 2; return b; }  // (the game's own spin, as it starts)
+    if (stage == 0 && g_settings.spin_midair) { g_spin_stage = 2; return b; }  // (the game's own spin, as it starts)
     b |= BTN_BIT(GB_LSTICK);
     uint64_t lr = BTN_BIT(GB_L) | BTN_BIT(GB_R);
     uint64_t t0 = g_title_ns;
-    if (stage == 0 && (b & lr) == lr) {
-        if (!t0 || SDL_GetTicksNS() - t0 < 6000000000ull) return b & ~lr;  // (not yet: held back)
-        stage = 1, after = 20;
+    if (stage == 0 && ((b & lr) == lr || g_spin_early)) {
+        if (!t0 || SDL_GetTicksNS() - t0 < 6000000000ull) {  // (not yet: kept for then)
+            if ((b & lr) == lr && !g_spin_early) LOG("[input] L + R on the title: let through in a moment\n");
+            g_spin_early = (b & lr) == lr || g_spin_early;
+            return b & ~lr;
+        }
+        g_spin_early = false;
+        g_spin_stage = stage = 1, after = 20;
         LOG("[input] the mid-air spin on the jump buttons turned off (the left stick's button held through the title)\n");
     }
     if (stage == 1) {
         b |= lr;  // (pressed long enough to count, even if let go at once)
-        if (--after <= 0) stage = 2;
+        if (--after <= 0) g_spin_stage = 2;
     }
     return b;
 }
@@ -357,7 +398,12 @@ static uint64_t blue_toad(uint64_t b) {
 // that (main 0x5fa57c) asks for the map from 0x5fac9c (back at 0x5faca0); with this on, in a story course, with a
 // life to spare, it asks for the course instead, so after the wipe the course starts again: from its start, or its
 // midway flag if it was reached (as the map would start it). rt_scene_switch32 runs at the switcher's start
-// (tools/gen32.py HOOKS).
+// (tools/gen32.py HOOKS). The same handler and call take a player who quits from the pause menu to the map: the
+// game's record of how the course is being left (the object at main 0xec6d78, +0x20 - the handler's own test, main
+// 0x5fa5dc) says which: 3 a life lost (1 quit). Quitting went straight back into the course (2026-12-15). Its lives
+// are one less by then already. Every request for the map also says where the player is going (the map's models stay
+// loaded after the first visit: the file read that told it didn't come again, and the controls kept the course's
+// layout on the map).
 #define SAVE_MGR_PTR 0xcc6e04u
 #define SAVE_SLOT_FN 0xa29578u
 enum { CW_NONE, CW_SAVE };
@@ -365,17 +411,31 @@ enum { CW_NONE, CW_SAVE };
 #define SCENE_COURSE 0x2246fcu
 #define MISS_RETURN 0x5faca0u
 static bool story_course(const char *place);
+#define EXIT_KIND_PTR 0xec6d78u
+#define EXIT_LIFE_LOST 3
 void rt_scene_switch32(Cpu *c) {
     if (!g_guest.a32) return;
     uint32_t *q = (uint32_t *)(uintptr_t)(GUEST_WINDOW + c->r[2]);
     if (q[0] != 2) return;
+    spin_switch_title_left();
     uint32_t back = *(const uint32_t *)(uintptr_t)(GUEST_WINDOW + c->r[13] + 4);  // (0x9f5ff8's caller: its saved lr)
-    if (q[1] != SCENE_MAP || back != MISS_RETURN) return;
+    if (q[1] != SCENE_MAP || back != MISS_RETURN) {
+        if (q[1] == SCENE_MAP) place_set("the world map");
+        return;
+    }
     extern int cheats_lives(void);
-    int lives = cheats_lives();  // (not yet one less: that comes after)
+    int lives = cheats_lives();  // (already one less for a life lost)
+    uint32_t ek = *(const uint32_t *)(uintptr_t)(GUEST_WINDOW + EXIT_KIND_PTR), kind = 0;
+    if (ek >= 0x200000u && ek < 0xF0000000u) kind = *(const uint32_t *)(uintptr_t)(GUEST_WINDOW + ek + 0x20);
     bool story = story_course(g_place);
-    if (!g_settings.retry_on_death || !story || lives < 2) {
+    if (kind != EXIT_LIFE_LOST) {
+        LOG("[state] the course left (quit): back to the map\n");
+        place_set("the world map");
+        return;
+    }
+    if (!g_settings.retry_on_death || !story || lives < 1) {
         LOG("[state] a life lost: back to the map%s\n", !g_settings.retry_on_death || !story ? "" : " (the last life)");
+        place_set("the world map");
         return;
     }
     q[1] = SCENE_COURSE;  // (only the scene: this request is two words - what follows it is the handler's own)
@@ -414,9 +474,19 @@ static uint64_t course_watch(Cpu *c, uint64_t b) {
     extern uint32_t cheats_course_timer(void);
     extern int cheats_lives(void);
     uint32_t tm = cheats_course_timer();
+    {   // (test) LARECOMP_TEST_TIMEOUT=<frame>: the course's time left set to 2 s then (a death by the clock)
+        static long at = -1;
+        if (at < 0) at = getenv("LARECOMP_TEST_TIMEOUT") ? atol(getenv("LARECOMP_TEST_TIMEOUT")) : 0;
+        extern uint64_t renderer_present_count(void);
+        if (at && tm && renderer_present_count() == (uint64_t)at) {
+            *(volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + tm + 0x14) = 2 * 4096;
+            LOG("[test] the course's time left set to 2 s\n");
+        }
+    }
     int lives = cheats_lives();
     if (!cw.in && tm) {
         cw.in = true, cw.died = false, cw.story = story_course(g_place), cw.lives = lives, cw.pending = CW_NONE;
+
     } else if (cw.in && tm) {
         if (lives >= 0 && cw.lives >= 0 && lives < cw.lives) cw.died = true;
         if (lives >= 0) cw.lives = lives;

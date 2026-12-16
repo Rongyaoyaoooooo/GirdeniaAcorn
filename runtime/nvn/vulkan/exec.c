@@ -5989,9 +5989,14 @@ static bool shows_movie(Prog *pr);
 // matrix (16..27, rows of 3x4) and its rectangle (132..135: width, height, left, top - y up). One over the whole 16:9
 // screen - a course's title card behind its name, the pause menu's backdrop - fills the window as fades do; boxed, a
 // 16:10 window showed the map or the course in strips above and below it.
+// (the last pane's extent on the 16:9 screen, -1..1: draw_ reaches a pane at its top or bottom edge out to a taller
+// window's - the bands of the items screen, the map view's frame, a course card's)
+static bool g_pane_ok;
+static float g_pane_lo[2], g_pane_hi[2];
 static bool ui2d_pane_covers_screen(void) {
     extern bool game_ui_3d_by_depth(void);
     Range u = st.ubuf[0][0];
+    g_pane_ok = false;
     if (!game_ui_3d_by_depth() || !u.addr || u.size != 560) return false;
     const float *f = (const float *)(uintptr_t)u.addr, *P = f, *M = f + 16, *R = f + 132;
     if (!(R[0] > 0 && R[1] > 0)) return false;
@@ -6003,6 +6008,8 @@ static bool ui2d_pane_covers_screen(void) {
         for (int a = 0; a < 2; a++) lo[a] = fminf(lo[a], n[a]), hi[a] = fmaxf(hi[a], n[a]);
     }
     bool covers = lo[0] <= -0.99f && hi[0] >= 0.99f && lo[1] <= -0.99f && hi[1] >= 0.99f;
+    g_pane_ok = true;
+    memcpy(g_pane_lo, lo, sizeof lo), memcpy(g_pane_hi, hi, sizeof hi);
     if (g_debug_frame) LOG("[draw]   2D pane: x %.3f .. %.3f, y %.3f .. %.3f%s\n", lo[0], hi[0], lo[1], hi[1],
                            covers ? ": the whole screen" : "");
     return covers;
@@ -6012,6 +6019,7 @@ static bool ui2d_pane_covers_screen(void) {
 static int g_ui_kind;
 static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     g_ui_kind = 0;
+    g_pane_ok = false;
     if (!(fabsf(pass_sx - pass_sy) > 0.01f * pass_sy && st.rt.ncolor && st.rt.color[0] &&
           renderer_texture_presented(st.rt.color[0])))
         return false;
@@ -6110,6 +6118,10 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     bool fullscreen_quad = r->x[2] <= 6 && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
                            st.viewport[0][2] >= scr_w && st.viewport[0][3] >= scr_h;
     bool fullscreen_fill = ntex == 0 && fullscreen_quad;
+    // (Reluxe's plain-coloured layout panes - a button's line, a box's border - have the whole screen as their viewport
+    // too: one whose rectangle doesn't cover it is 2D, not a fade - taken for one in a 16:10 window it was drawn across
+    // the window, its rows off the boxed 16:9 middle's: black lines through the map menu's buttons, 2026-12-15)
+    if (fullscreen_fill && !ui2d_pane_covers_screen() && g_pane_ok) fullscreen_fill = false;
     if (fullscreen_quad && !reads_scene && ntex == 1 && tex0_scaled) reads_scene = true;
     static uint64_t wide_frame = ~0ull;
     if (reads_scene) wide_frame = renderer_present_count();
@@ -7254,6 +7266,29 @@ static void draw_(CmdRec *r, bool indexed) {
         vp_sx = u * hud_k, vp_sy = u;
         vp_ox = (pw - st.rt.color[0]->width * vp_sx) * 0.5f + hud_dx;
         vp_oy = (ph - st.rt.color[0]->height * u) * 0.5f;
+        // A taller window (16:10): a layout pane at the 16:9 screen's top or bottom edge - the items screen's bands,
+        // the map view's frame, a course card's backdrop - reaches the window's (its far edge moved out, its near one
+        // kept: the boxed 16:9 middle with the game's map or course showing above and below it, 2026-12-15). Its
+        // viewport is the box's scaled about its near edge's row (y up: -1 the viewport's bottom row).
+        if (!g_pane_ok && r->x[2] <= 6) ui2d_pane_covers_screen();
+        if (g_pane_ok && pass_sy > pass_sx * 1.01f && st.viewport[0][3] > 0) {
+            float lo = g_pane_lo[1], hi = g_pane_hi[1];
+            bool top = hi >= 0.99f && lo < 0.99f, bottom = lo <= -0.99f && hi > -0.99f;
+            float vy = st.viewport[0][1] * vp_sy + vp_oy, vh = st.viewport[0][3] * vp_sy, ny = vy, nh = vh;
+            if (top && bottom) ny = 0, nh = (float)ph;
+            else if (top) {
+                float re = vy + (1 - lo) * 0.5f * vh;  // (the near edge's row)
+                if (re - vy > 1) { float k = re / (re - vy); ny = 0, nh = vh * k; }
+            } else if (bottom) {
+                float re = vy + (1 - hi) * 0.5f * vh;
+                if (vy + vh - re > 1) { float k = ((float)ph - re) / (vy + vh - re); ny = re + (vy - re) * k, nh = vh * k; }
+            }
+            if (nh != vh || ny != vy) {
+                vp_sy = nh / st.viewport[0][3], vp_oy = ny - st.viewport[0][1] * vp_sy;
+                if (g_debug_frame) LOG("[draw]   tall: a pane at the screen's %s, reaching the window's\n",
+                                       top && bottom ? "top and bottom" : top ? "top" : "bottom");
+            }
+        }
         if (movie_box) {  // (black bars beside it: the picture is laid over the 3D scene, which showed at its sides)
             int x0 = (int)floorf(vp_ox), x1 = (int)ceilf(vp_ox + st.rt.color[0]->width * vp_sx);
             VkClearAttachment ca = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT, .colorAttachment = 0,

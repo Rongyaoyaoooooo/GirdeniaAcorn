@@ -337,7 +337,7 @@ static void narrow(int bytes, uint32_t v, uint32_t vhi) {
         nar_n = k;
     }
     LOG("[scan] narrowing (%d-byte) to %u..%u: %zu left\n", bytes, v, nar_hi, nar_n);
-    for (size_t i = 0; i < nar_n && i < 40; i++) {
+    for (size_t i = 0; i < nar_n && i < 160; i++) {
         uint64_t q = nar_at[i];
         LOG("[scan]   at %llx%s\n", (unsigned long long)q, g_guest.a32 && q < HEAP_BASE ? " (a module's data)" : "");
         if (nar_n <= 8) dump(q & ~0x1full, 64);

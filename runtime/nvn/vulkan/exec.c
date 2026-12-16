@@ -1520,6 +1520,12 @@ static VkRect2D scissor_rect(void) {
         bool whole = vp_boxed && x <= 0 && right;  // (a boxed draw with the game's whole screen as its scissor)
         if ((vp_edge || whole) && x <= 0) x0 = 0;  // (the edge stretch draws past the box's sides)
         if ((vp_edge && right) || whole) x1 = 1e9;
+        // (and the window's height in a taller one, as each layout pane moves out with its place on the screen
+        // (draw_): moved with the pane, the scissor cut a course card's backdrop - four quarters of a pattern reaching
+        // past the screen, moved down with their corner - short of the window's top, the map showing above it)
+        if (vp_boxed && pass_sy > pass_sx * 1.01f && y <= 0 && st.rt.ncolor && st.rt.color[0] &&
+            (uint32_t)y + (uint32_t)sh >= st.rt.color[0]->height)
+            y0 = 0, y1 = 1e9;
         if (sw >= 16384) x1 = 1e9;
         if (sh >= 16384) y1 = 1e9;
         if (x1 > 1e9) x1 = 1e9;
@@ -5989,8 +5995,9 @@ static bool shows_movie(Prog *pr);
 // matrix (16..27, rows of 3x4) and its rectangle (132..135: width, height, left, top - y up). One over the whole 16:9
 // screen - a course's title card behind its name, the pause menu's backdrop - fills the window as fades do; boxed, a
 // 16:10 window showed the map or the course in strips above and below it.
-// (the last pane's extent on the 16:9 screen, -1..1: draw_ reaches a pane at its top or bottom edge out to a taller
-// window's - the bands of the items screen, the map view's frame, a course card's)
+// (the last pane's extent on the 16:9 screen, -1..1: in a taller window draw_ moves a band at the screen's top or
+// bottom edge to the window's - the items screen's, a course card's - and draws one reaching past the screen through
+// the whole target, tall_vs)
 static bool g_pane_ok;
 static float g_pane_lo[2], g_pane_hi[2];
 static bool ui2d_pane_covers_screen(void) {
@@ -6013,6 +6020,31 @@ static bool ui2d_pane_covers_screen(void) {
     if (g_debug_frame) LOG("[draw]   2D pane: x %.3f .. %.3f, y %.3f .. %.3f%s\n", lo[0], hi[0], lo[1], hi[1],
                            covers ? ": the whole screen" : "");
     return covers;
+}
+// Where a layout pane's origin is on the 16:9 screen, from its vertex constants: 1 the top edge, -1 the bottom (false:
+// not a layout pane's draw). A picture pane's as above; a text pane's glyphs (instanced, from a font's texture array)
+// have one matrix instead (128 bytes: the projection and the pane's in one, rows, in the screen's pixels with y down;
+// then colours) - the text's corner.
+static bool ui2d_pane_origin_row(float *s) {
+    extern bool game_ui_3d_by_depth(void);
+    Range u = st.ubuf[0][0];
+    if (!game_ui_3d_by_depth() || !u.addr || !st.rt.ncolor || !st.rt.color[0] || st.viewport[0][3] <= 0) return false;
+    const float *f = (const float *)(uintptr_t)u.addr, *P = f, *M = f + 16;
+    float ny;
+    if (u.size == 560) {
+        float w = P[12] * M[3] + P[13] * M[7] + P[14] * M[11] + P[15];
+        if (!(fabsf(w) > 1e-6f)) return false;
+        ny = (P[4] * M[3] + P[5] * M[7] + P[6] * M[11] + P[7]) / w;
+    } else if (u.size == 128 && f[12] == 0 && f[13] == 0 && f[14] == 0 && f[15] == 1 && fabsf(f[0]) < 0.1f &&
+               fabsf(f[5]) < 0.1f) {
+        ny = f[7];
+    } else
+        return false;
+    float row = st.viewport[0][1] + (1 - ny) * 0.5f * st.viewport[0][3];  // (y up: 1 the viewport's top row)
+    float v = 1 - 2 * row / (float)st.rt.color[0]->height;
+    if (!isfinite(v)) return false;
+    *s = v < -1 ? -1 : v > 1 ? 1 : v;
+    return true;
 }
 // What ui_boxed last made of a draw: 0 not the game's 2D (the scene, a composite), 1 its 2D over the whole 16:9
 // screen (a backdrop, a fade), 2 other 2D
@@ -6927,6 +6959,20 @@ static void draw_(CmdRec *r, bool indexed) {
     }
     vp_edge = edge;
     vp_boxed = boxed && !edge;
+    // A taller window, a layout pane reaching past the 16:9 screen's top or bottom (a course card's backdrop: four
+    // quarters of a pattern; a button's lower frame slices): moved out with its place on the screen (below), its
+    // viewport - the clip rectangle - cut it at the moved screen's edge (the map showing above the card, 2026-12-16).
+    // Its viewport is the whole target and the vertex shader moves it instead (shader.h ShaderKey.x_mode bit 2).
+    bool tall_vs = false;
+    if (boxed && !edge && pass_sy > pass_sx * 1.01f && !pr->has_gs && !pr->gs_emul) {
+        if (!g_pane_ok && r->x[2] <= 6) ui2d_pane_covers_screen();
+        if (g_pane_ok && (g_pane_lo[1] < -1.001f || g_pane_hi[1] > 1.001f)) {
+            ShaderKey vk2 = vkey;
+            vk2.x_mode |= 4;
+            Prog *p2 = get_program(st.program, &vk2, &fkey, cls0);
+            if (p2 && atomic_load(&p2->state) == 1) pr = p2, tall_vs = true;
+        }
+    }
     // A menu's bands across the top and bottom of the 16:9 screen, exactly its width (the pause menu's yellow bars and
     // the shadows under them), and its checkered backdrop (one model over the whole 16:9 screen, 24 vertices, squares
     // of 192 units - ten to a screen's width): drawn again a screen's width (1920 units) to each side, cut to the
@@ -7266,27 +7312,41 @@ static void draw_(CmdRec *r, bool indexed) {
         vp_sx = u * hud_k, vp_sy = u;
         vp_ox = (pw - st.rt.color[0]->width * vp_sx) * 0.5f + hud_dx;
         vp_oy = (ph - st.rt.color[0]->height * u) * 0.5f;
-        // A taller window (16:10): a layout pane at the 16:9 screen's top or bottom edge - the items screen's bands,
-        // the map view's frame, a course card's backdrop - reaches the window's (its far edge moved out, its near one
-        // kept: the boxed 16:9 middle with the game's map or course showing above and below it, 2026-12-15). Its
-        // viewport is the box's scaled about its near edge's row (y up: -1 the viewport's bottom row).
+        // A taller window (16:10): the game's 2D is laid out for 16:9, its HUD at the 16:9 screen's corners - boxed in
+        // the window's 16:9 middle it sat that far in from the window's top and bottom (the score, the lives, the
+        // map's course name and buttons, 2026-12-16). Each layout pane moves out with its place on the screen: by the
+        // box's margin times its origin's height from the middle (1 at the top edge), its size kept - what's at the
+        // 16:9 screen's edges goes to the window's, the middle stays, and a group's pieces move nearly together.
+        // A pane at the top or bottom edge goes the whole margin (the items screen's bands, a course card's); one from
+        // the top edge to the bottom (the map view's frame) and a tall one at an edge reach the window's (their far
+        // edge moved out, the near one kept). (y up: -1 the viewport's bottom row)
         if (!g_pane_ok && r->x[2] <= 6) ui2d_pane_covers_screen();
-        if (g_pane_ok && pass_sy > pass_sx * 1.01f && st.viewport[0][3] > 0) {
-            float lo = g_pane_lo[1], hi = g_pane_hi[1];
-            bool top = hi >= 0.99f && lo < 0.99f, bottom = lo <= -0.99f && hi > -0.99f;
+        if (pass_sy > pass_sx * 1.01f && st.viewport[0][3] > 0 && vp_oy > 0.5f) {
+            // (a band: the screen's whole width - a button's frame is drawn in slices with the button's origin, its
+            // lower ones reaching past the screen's bottom edge: moved the whole margin while the upper ones went by the
+            // origin, the button came apart - lines across "OK" and "Hints", 2026-12-16)
+            float lo = g_pane_lo[1], hi = g_pane_hi[1], margin = vp_oy, sh;
+            bool band = g_pane_ok && g_pane_lo[0] <= -0.99f && g_pane_hi[0] >= 0.99f;
+            bool top = band && hi >= 0.99f && lo < 0.99f, bottom = band && lo <= -0.99f && hi > -0.99f;
             float vy = st.viewport[0][1] * vp_sy + vp_oy, vh = st.viewport[0][3] * vp_sy, ny = vy, nh = vh;
             if (top && bottom) ny = 0, nh = (float)ph;
-            else if (top) {
+            else if (top && hi - lo >= 1) {
                 float re = vy + (1 - lo) * 0.5f * vh;  // (the near edge's row)
                 if (re - vy > 1) { float k = re / (re - vy); ny = 0, nh = vh * k; }
-            } else if (bottom) {
+            } else if (bottom && hi - lo >= 1) {
                 float re = vy + (1 - hi) * 0.5f * vh;
                 if (vy + vh - re > 1) { float k = ((float)ph - re) / (vy + vh - re); ny = re + (vy - re) * k, nh = vh * k; }
+            } else if (top || bottom || ui2d_pane_origin_row(&sh)) {
+                if (top) sh = 1;
+                else if (bottom) sh = -1;
+                ny = vy - sh * margin;
+                if (g_debug_frame) LOG("[draw]   tall: a pane at %.2f of the screen's height, moved %.1f\n", sh, -sh * margin);
             }
             if (nh != vh || ny != vy) {
                 vp_sy = nh / st.viewport[0][3], vp_oy = ny - st.viewport[0][1] * vp_sy;
-                if (g_debug_frame) LOG("[draw]   tall: a pane at the screen's %s, reaching the window's\n",
-                                       top && bottom ? "top and bottom" : top ? "top" : "bottom");
+                if (g_debug_frame && nh != vh)
+                    LOG("[draw]   tall: a pane at the screen's %s, reaching the window's\n",
+                        top && bottom ? "top and bottom" : top ? "top" : "bottom");
             }
         }
         if (movie_box) {  // (black bars beside it: the picture is laid over the 3D scene, which showed at its sides)
@@ -7305,6 +7365,15 @@ static void draw_(CmdRec *r, bool indexed) {
         // and the scissor keep the box's mapping)
         float vx = edge ? 0 : vp[0] * vp_sx + vp_ox, vw = edge ? vp[2] * pass_sx : vp[2] * vp_sx;
         float vy = vp[1] * vp_sy + vp_oy, vh = vp[3] * vp_sy;
+        if (tall_vs) {  // (its rows as the moved viewport's, through the whole target's: row = (1 - y) / 2 * height)
+            int tw_, th_;
+            pass_size(&tw_, &th_);
+            if (th_ > 0) {
+                float trs0[4] = {1, vh / (float)th_, 0, 1 - (2 * vy + vh) / (float)th_};
+                vset = stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, trs0, 0, 0, 0, NULL);
+                vy = 0, vh = (float)th_;
+            }
+        }
         // The arm cannon at a field of view of its own (runtime/hle/game.c rt_gun_view_scale): every draw of the gun's
         // group - its depth pre-pass, its colour passes, its effects - has the depth range the game gives that group
         // alone (NCustomRender::construct_depth_range_from_flags, model flag 0x100); its viewport is scaled about its

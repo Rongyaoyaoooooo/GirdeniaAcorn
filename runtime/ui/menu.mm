@@ -517,7 +517,7 @@ static void tab_display(void) {
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
                    "Unlocked: a screen taller than 16:9 - a Steam Deck's 16:10 - is filled: the game keeps its whole "
                    "height and a little of its sides is left off, nothing stretched. The HUD and menus keep their "
-                   "shape. Wider screens (21:9, 32:9) show the game's 16:9 with bars for now. Original 16:9: the "
+                   "shape and move out to the screen's top and bottom. Wider screens (21:9, 32:9) show the game's 16:9 with bars for now. Original 16:9: the "
                    "game's own framing, with bars.");
     }
     if (PRIME_OPTIONS) {  // (Prime's HUD, pause screen and crosshair hooks)

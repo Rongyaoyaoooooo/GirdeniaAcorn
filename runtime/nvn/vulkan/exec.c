@@ -5984,6 +5984,29 @@ static bool ui_quad_covers_screen(Prog *pr, CmdRec *r, bool indexed) {
     return covers;
 }
 static bool shows_movie(Prog *pr);
+// Reluxe's 2D (NintendoWare's layouts, whose vertex shader can't be run here: spans_screen): a pane is a unit quad
+// placed by its vertex constants (buffer 0, 560 bytes): the screen's projection (floats 0..15, rows), the pane's
+// matrix (16..27, rows of 3x4) and its rectangle (132..135: width, height, left, top - y up). One over the whole 16:9
+// screen - a course's title card behind its name, the pause menu's backdrop - fills the window as fades do; boxed, a
+// 16:10 window showed the map or the course in strips above and below it.
+static bool ui2d_pane_covers_screen(void) {
+    extern bool game_ui_3d_by_depth(void);
+    Range u = st.ubuf[0][0];
+    if (!game_ui_3d_by_depth() || !u.addr || u.size != 560) return false;
+    const float *f = (const float *)(uintptr_t)u.addr, *P = f, *M = f + 16, *R = f + 132;
+    if (!(R[0] > 0 && R[1] > 0)) return false;
+    float lo[2] = {1e30f, 1e30f}, hi[2] = {-1e30f, -1e30f};
+    for (int k = 0; k < 4; k++) {
+        float X = R[2] + (k & 1 ? R[0] : 0), Y = R[3] - (k & 2 ? R[1] : 0);
+        float lx = M[0] * X + M[1] * Y + M[3], ly = M[4] * X + M[5] * Y + M[7];
+        float n[2] = {P[0] * lx + P[1] * ly + P[3], P[4] * lx + P[5] * ly + P[7]};
+        for (int a = 0; a < 2; a++) lo[a] = fminf(lo[a], n[a]), hi[a] = fmaxf(hi[a], n[a]);
+    }
+    bool covers = lo[0] <= -0.99f && hi[0] >= 0.99f && lo[1] <= -0.99f && hi[1] >= 0.99f;
+    if (g_debug_frame) LOG("[draw]   2D pane: x %.3f .. %.3f, y %.3f .. %.3f%s\n", lo[0], hi[0], lo[1], hi[1],
+                           covers ? ": the whole screen" : "");
+    return covers;
+}
 // What ui_boxed last made of a draw: 0 not the game's 2D (the scene, a composite), 1 its 2D over the whole 16:9
 // screen (a backdrop, a fade), 2 other 2D
 static int g_ui_kind;
@@ -5998,6 +6021,11 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     extern double game_ui_widened(void);
     bool wide_ui = game_ui_widened() > 1.0 && pass_sx > pass_sy;
     if (pause_fill()) return false;
+    // A game whose 3D tests depth and whose 2D doesn't (Reluxe: the world, the sky behind it and the map draw straight
+    // into the picture it presents, its layouts without depth): a depth-tested draw is the world, drawn through its
+    // own view fitted to the window (runtime/hle/game.c rt_projection_device32) - it fills the window
+    extern bool game_ui_3d_by_depth(void);
+    if (st.ds[0] && game_ui_3d_by_depth()) return false;
     {   // (test) LARECOMP_FILL_FSHASH=<hash>,...: these draws fill the window, as the scene does
         static uint64_t fill[16];
         static int nfill = -1;
@@ -6031,15 +6059,25 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     const NvnTexture *rt = st.rt.color[0];
     int ntex = pr->fi->ntex < 64 ? pr->fi->ntex : 64;
     bool reads_scene = false, tex0_scaled = false;
+    // The screen in it: the image the game presents shown whole, or the corner of it the game shows - Reluxe in handheld
+    // mode lays its 1280x720 picture into the corner of a 1920x1080 image. Measured against the whole image, the
+    // picture's copy into it read a texture "smaller than the screen" and was boxed as 2D: in a 16:10 window it came out
+    // squeezed into the 16:9 middle, black above and below.
+    uint32_t scr_w = rt->width, scr_h = rt->height;
+    {
+        extern bool backend_present_crop_size(uint32_t *w, uint32_t *h);
+        uint32_t cw, ch;
+        if (backend_present_crop_size(&cw, &ch) && cw <= rt->width && ch <= rt->height) scr_w = cw, scr_h = ch;
+    }
     // A full-size layer copied onto the presented image whole - one full-screen draw, no blending, reading only it: TTYD
     // draws its HUD, menus and text into such a layer (1920x1080, over a copy of the scene) and brings it onto the
     // image it presents with one triangle. The layer counts as presented from then on (as a texture copy's source
     // does, copy_texture), so the UI drawn into it is boxed and the scene copied in fills the window.
     if (ntex == 1 && r->x[2] <= 6 && !(st.color_state[0] & 1) && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
-        st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height) {
+        st.viewport[0][2] >= scr_w && st.viewport[0][3] >= scr_h) {
         NvnTexture *t = shader_texture_object(1, &pr->fi->tex[0]);
         TexBackend *tb = t ? (TexBackend *)t->backend : NULL;
-        if (tb && tb->scalable && !tb->presented && t->width == rt->width && t->height == rt->height) {
+        if (tb && tb->scalable && !tb->presented && t->width == scr_w && t->height == scr_h) {
             renderer_texture_mark_presented(t);
             LOG("[wide] %ux%u f%#x layer @%llx copied onto the presented image: its UI is boxed\n", t->width, t->height,
                 t->format, (unsigned long long)t->addr);
@@ -6051,7 +6089,7 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
         if (t) renderer_texture_scale(t, &sx, &sy);
         bool scaled = sx != 1 || sy != 1;
         if (i == 0) tex0_scaled = scaled;
-        if (scaled && t->width == rt->width && t->height == rt->height) {
+        if (scaled && t->width == scr_w && t->height == scr_h) {
             TexBackend *tb = (TexBackend *)t->backend;
             if (tb && !tb->ui_layer && !tb->presented && r->x[2] > 6) {
                 if (!spans_screen(pr, r, indexed)) {
@@ -6070,7 +6108,7 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
         }
     }
     bool fullscreen_quad = r->x[2] <= 6 && st.viewport[0][0] == 0 && st.viewport[0][1] == 0 &&
-                           st.viewport[0][2] >= rt->width && st.viewport[0][3] >= rt->height;
+                           st.viewport[0][2] >= scr_w && st.viewport[0][3] >= scr_h;
     bool fullscreen_fill = ntex == 0 && fullscreen_quad;
     if (fullscreen_quad && !reads_scene && ntex == 1 && tex0_scaled) reads_scene = true;
     static uint64_t wide_frame = ~0ull;
@@ -6119,7 +6157,8 @@ static bool ui_boxed(Prog *pr, CmdRec *r, bool indexed) {
     // fades with such quads (textured: not fade_fill's plain fills), and the logos before the title have a black one
     // behind them. Boxed, the sides stayed bright beside the pause menu. Narrower quads - the menu's panels, arrows,
     // text - stay in the box, and so do movies (shows_movie: the opening's storybook came out stretched).
-    if (!composite && r->x[2] <= 6 && !shows_movie(pr) && (spans_screen(pr, r, indexed) || ui_quad_covers_screen(pr, r, indexed))) {
+    if (!composite && r->x[2] <= 6 && !shows_movie(pr) &&
+        (spans_screen(pr, r, indexed) || ui_quad_covers_screen(pr, r, indexed) || ui2d_pane_covers_screen())) {
         if (g_debug_frame) LOG("[draw]   wide: a quad across the 16:9 screen\n");
         g_ui_kind = 1;
         return false;

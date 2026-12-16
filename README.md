@@ -33,8 +33,9 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
 - Any resolution up to 8K: the whole picture is drawn at your display's resolution (Match display), or at a share
   of it, or at a fixed height; anisotropic texture filtering; SMAA or FXAA; AMD FSR 1 when drawing below the
   display's resolution; V-Sync off, mailbox, FIFO or FIFO relaxed
-- Any aspect ratio wider than 16:9 (21:9, 32:9): the courses, the world map and the menus show more to the sides
-  instead of black bars, and the HUD goes out to the screen's sides, not stretched (Original 16:9 is an option)
+- A Steam Deck's 16:10 screen filled: the game keeps its whole height and a little of its sides is left off, nothing
+  stretched; the HUD and menus keep their shape (in Steam's Game Mode it starts fullscreen). Wider screens (21:9,
+  32:9) show the game's 16:9 with bars for now (Original 16:9 is an option)
 - HDR: the bright parts of the world - the sun on the clouds, fire, lava, glints - go past paper white up to your
   display's peak, while the HUD stays at its own white; peak, paper white and HUD brightness settings
 - Gameplay tab: save after every course (on by default; the game saves as it does after a tower or castle), retry

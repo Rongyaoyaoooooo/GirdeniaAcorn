@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <time.h>
+#include <errno.h>
 
 #include <SDL3/SDL.h>
 
@@ -96,6 +97,9 @@ typedef struct {
     Splitter *spl;
     SplitDest *sdst;
     uint64_t elapsed_frames;
+    // The game's updates (RequestUpdate), each answering a frame's signal: the next frame waits for it (renderer_tick)
+    uint64_t updates, unseen, late;  // (and for the log: frames signaled before the game saw the last, waits given up)
+    pthread_cond_t updated;
     uint32_t event_r, event_w;
     KEvent *event;
     uint32_t state;  // 0 started, 1 stopped
@@ -1236,6 +1240,17 @@ static bool wait_drain(SDL_AudioStream *st, int limit, int second_bytes, volatil
     return false;
 }
 
+// Waits up to ns for the game's update to the last frame (caller holds r->lock).
+static void wait_update(Renderer *r, uint64_t seen, uint64_t ns) {
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    uint64_t t = (uint64_t)ts.tv_nsec + ns;
+    ts.tv_sec += (time_t)(t / 1000000000ull);
+    ts.tv_nsec = (long)(t % 1000000000ull);
+    while (r->updates == seen && !r->quit)
+        if (pthread_cond_timedwait(&r->updated, &r->lock, &ts) == ETIMEDOUT) break;
+}
+
 // (the kernel's short-stall report, runtime/kernel.c: whether this thread kept going while the game stood still)
 _Atomic uint64_t g_audio_ticks;
 static void *renderer_tick(void *arg) {
@@ -1246,11 +1261,13 @@ static void *renderer_tick(void *arg) {
     uint64_t next = 0;
     struct timespec now;
     int target = 4 * (int)N;  // frames queued ahead of the device: >= 2 device periods
+    int period = 2 * (int)N;  // (the device's period, in the renderer's samples)
     if (r->stream) {
         SDL_AudioSpec dev;
         int dev_frames = 0;
         if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(r->stream), &dev, &dev_frames) && dev_frames > 0) {
-            int t = 2 * dev_frames * (int)r->sample_rate / (dev.freq ? dev.freq : 48000) + (int)N;
+            period = dev_frames * (int)r->sample_rate / (dev.freq ? dev.freq : 48000);
+            int t = 2 * period + (int)N;
             if (t > target) target = t;
             LOG("[audren] device %d Hz, %d channels, %d frames/period; queue target %d samples\n", dev.freq,
                 dev.channels, dev_frames, target);
@@ -1258,6 +1275,7 @@ static void *renderer_tick(void *arg) {
     }
     int speakers = g_settings.speakers, since = 0;
     Drain drain = {0};
+    uint64_t seen = 0;  // the game's updates when the last frame was signaled
     while (!r->quit) {
         // Fast-forward (runtime/hle/game.c game_ff_frame): the game's sound keeps its pace - its frames rendered that
         // many times as often, by the clock (as fast as it goes: 16 times), so its voices end as soon in the game's
@@ -1283,14 +1301,32 @@ static void *renderer_tick(void *arg) {
             next += (uint64_t)N * 1000000000ull / r->sample_rate / (uint64_t)(ff > 1 ? ff : 1);
             if (ff && next + 50000000ull < t) next = t;  // (behind by more than 50 ms: no burst to catch up)
         }
+        // The game's sound (SDK 4's renderer, REV4, tells it no frame count) moves on a step each time it wakes to the
+        // frame's signal: its sequences' tempo, envelopes, fades. The device takes sound a period at a time (PipeWire
+        // on a Steam Deck: 1024 samples, 4 frames), and the frames were made all at once to fill it - signaled faster
+        // than the game's thread could wake, only about half of them were seen: a sequence's notes (the Super Mushroom's
+        // jingle) played at half speed. So each frame waits for the game's update to the one before, as a Switch's
+        // audio processor gives it 5 ms - here only while the device has a frame more than its next period queued.
+        uint64_t budget = (uint64_t)N * 1000000000ull / r->sample_rate / (uint64_t)(ff > 1 ? ff : 1);
+        if (!timed) {
+            int fb = r->out_ch * (int)sizeof(float);
+            int64_t spare = SDL_GetAudioStreamQueued(r->stream) / fb - period;
+            uint64_t ns = spare > 0 ? (uint64_t)spare * 1000000000ull / r->sample_rate : 0;
+            if (ns < budget) budget = ns;
+        }
         pthread_mutex_lock(&r->lock);
         bool playing = r->state == 0;
+        if (playing && r->updates == seen) {
+            if (budget) wait_update(r, seen, budget);
+            if (r->updates == seen) r->late++;
+        }
         if (playing) {
             render_frame(r, sink);
             r->elapsed_frames++;
         } else {
             memset(sink, 0, (size_t)N * 6 * sizeof(float));
         }
+        seen = r->updates;
         pthread_mutex_unlock(&r->lock);
         if (r->stream && (!ff || SDL_GetAudioStreamQueued(r->stream) < target * r->out_ch * (int)sizeof(float))) {
             speaker_layout(sink, out, r->out_ch, N);
@@ -1305,9 +1341,20 @@ static void *renderer_tick(void *arg) {
             if ((r->elapsed_frames & 255) == 0) { wav_header(r->wav, r->wav_ch, r->wav_bytes); fflush(r->wav); }
         }
         pthread_mutex_lock(&g_klock);
+        if (r->event->signaled && playing) r->unseen++;
         kernel_signal(r->event);
         pthread_mutex_unlock(&g_klock);
         g_audio_ticks++;
+        if (playing && r->elapsed_frames % 6000 == 0) {  // (every 30 s)
+            static uint64_t last_u, last_unseen, last_late;
+            pthread_mutex_lock(&r->lock);
+            uint64_t u = r->updates, late = r->late;
+            pthread_mutex_unlock(&r->lock);
+            LOG("[audren] the last 6000 frames: %llu updates from the game, %llu frames signaled before it saw the one "
+                "before, %llu made without its update\n", (unsigned long long)(u - last_u),
+                (unsigned long long)(r->unseen - last_unseen), (unsigned long long)(late - last_late));
+            last_u = u, last_unseen = r->unseen, last_late = late;
+        }
     }
     free(sink), free(out), free(wav);
     return NULL;
@@ -1643,6 +1690,8 @@ static void request_update(Renderer *r, IpcReq *req, IpcResp *resp) {
         }
     }
     uint64_t elapsed = r->elapsed_frames;
+    r->updates++;
+    pthread_cond_signal(&r->updated);
     pthread_mutex_unlock(&r->lock);
     oh[8] = perf_sz ? 0x10 : 0;
     o += oh[8];
@@ -1752,6 +1801,7 @@ SERVICE("audren:u", audren_u) {
         if (r->voices > 1024) r->voices = 1024;
         r->nmix = r->submixes + 1;
         pthread_mutex_init(&r->lock, NULL);
+        pthread_cond_init(&r->updated, NULL);
         r->voice = calloc(r->voices, sizeof(Voice));
         r->chres = calloc(r->voices, sizeof(ChanRes));
         r->chst = calloc(r->voices, sizeof(ChanState));

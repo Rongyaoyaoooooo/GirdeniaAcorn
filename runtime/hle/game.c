@@ -122,6 +122,7 @@ static void game_ff_frame(void) {
 // waits for the frame's deadline the same way (runtime/hle/gvk.c vkQueuePresentKHR). A frame later than a few periods
 // starts the schedule over instead of rushing to catch up. The present is also the game's one known per-frame point:
 // the mods' Atmosphere cheats run there (runtime/hle/atmocheats.c).
+static void projections_frame(void);
 void game_pace_present(int interval) {
     static int once;
     game_ff_frame();
@@ -135,6 +136,7 @@ void game_pace_present(int interval) {
     atmo_cheats_frame();
     extern void cheats_frame(void);  // runtime/hle/cheats.c: the Cheats tab's, on the game's data
     cheats_frame();
+    projections_frame();
     {   // (test) LARECOMP_MEMSCAN: runtime/hle/memscan.c
         extern void memscan_frame(uint64_t);
         extern uint64_t renderer_present_count(void);
@@ -168,30 +170,78 @@ float rt_gun_view_scale(void) { return 1.0f; }
 uint64_t game_player(void) { return 0; }
 bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they need the scene's depth and motion)
 
-// Ultrawide (Video tab "Aspect ratio"): with a window wider than 16:9 the renderer makes the game's screen-shaped targets
-// that much wider (runtime/nvn/output_scale.c reshape) and the game's cameras see that much more to the sides. Every
-// camera's projection - the gameplay's, the backgrounds', the HUD layouts' - is set through sead's
-// PerspectiveProjection::set (main 0xb0c42c: near s0, far s1, vertical field of view s2, aspect s3), which calls
-// rt_projection_aspect32 first (tools/gen32.py HOOKS): a 16:9 aspect becomes 16:9 times the window's extra width
-// (output_scale_shape: 1 at 16:9 or with Original 16:9), the vertical field of view stays, so the view widens. Other
-// aspect ratios (pictures of their own) are left alone. LARECOMP_NO_WIDE=1: 16:9 always.
+// 16:10 (Video tab "Aspect ratio", Unlocked): a window taller than 16:9 - a Steam Deck's 1280 x 800 - gets the whole
+// of it: the renderer makes the game's screen-shaped targets that shape (runtime/nvn/output_scale.c reshape) and the
+// game's view keeps its full height there, a little of its sides trimmed (a 16:10 screen: 5% each side). Everything
+// the game draws covers its 16:9 view - the course's tiles and backgrounds, the distant view, the camera kept within
+// the area - so the trimmed one has all of it; the HUD and menus (the game's 2D on its 1280 x 720 and 1920 x 1080
+// screens) stay whole in the window's 16:9 middle (exec.c ui_boxed), and full-screen fades and pictures fill the window.
+// Every camera's projection - a course's (orthographic), the world map's and the actors' (perspective), the layouts' -
+// is a sead::Projection, whose matrix (at +8; "dirty" at +4) becomes the device's through the classes' shared
+// doUpdateDeviceMatrix (main 0xb0c034: this r0, the device matrix r1, the matrix r2), which calls
+// rt_projection_device32 first (tools/gen32.py HOOKS): a 16:9 matrix (|m11 / m00|, the aspect, for either kind) has its
+// x row divided by the window's shape (output_scale_shape: 0.9 at 16:10), in place - the game's own uses of it (what's
+// on screen) see the same view. The screens' own (orthographic, 1280 or 1920 wide) and other shapes (pictures of
+// their own, shadows) are left alone.
+// (Wider windows - 21:9, 32:9 - keep 16:9 with bars for now: their x row divided the same way shows more to the sides,
+// but the game lays its distant view out for the 16:9 width only and keeps just that much of the view within the area
+// - black beside the backdrop, past a course's start. Before, a set() hook (main 0xb0c42c, 2026-12-14) changed
+// nothing - the game takes its aspect from elsewhere - and the 16:9 picture was stretched across the window.)
+// LARECOMP_NO_WIDE=1: 16:9 always.
 bool widescreen_allowed(void) {
     static int off = -1;
     if (off < 0) off = getenv("LARECOMP_NO_WIDE") != NULL;
     return g_settings.aspect == ASPECT_UNLOCKED && !off;
 }
-void rt_projection_aspect32(Cpu *c) {
+#define PROJ_DEVICE_FN 0xb0c034u
+#define PROJ_MAX 256
+static uint32_t g_proj[PROJ_MAX];  // projections changed: made again when the shape changes
+static int g_nproj;
+static float g_proj_shape = 1;     // the shape they were made for
+static inline volatile uint32_t *gw32(uint32_t a) { return (volatile uint32_t *)(uintptr_t)(GUEST_WINDOW + a); }
+static float view_shape(void) {
     extern double output_scale_shape(void);
-    uint32_t *s = (uint32_t *)c->v;  // (s0.. as 32-bit lanes)
-    float a;
-    memcpy(&a, &s[3], 4);
+    return widescreen_allowed() ? (float)output_scale_shape() : 1.0f;
+}
+void rt_projection_device32(Cpu *c) {
+    if (!g_guest.a32) return;
+    float *m = (float *)(uintptr_t)(GUEST_WINDOW + c->r[2]);  // (row-major: m[0] = m00, m[5] = m11)
     const float base = 16.0f / 9.0f;
-    if (fabsf(a - base) > 1e-4f || !widescreen_allowed()) return;
-    float shape = (float)output_scale_shape(), want = base * shape;
-    if (want == a) return;
-    memcpy(&s[3], &want, 4);
-    static float logged;
-    if (want != logged) LOG("[wide] projections 16:9 -> %.3f:1\n", want), logged = want;
+    if (!(m[0] != 0) || fabsf(fabsf(m[5] / m[0]) / base - 1) > 1e-3f) return;
+    if (m[15] == 1.0f && m[14] == 0.0f) {  // (orthographic: the 1280 x 720 and 1920 x 1080 screens' own stay)
+        float w = 2.0f / fabsf(m[0]);
+        if (fabsf(w - 1280.0f) < 0.5f || fabsf(w - 1920.0f) < 0.5f) return;
+    }
+    float shape = view_shape();
+    if (c->r[2] == c->r[0] + 8) {  // (the projection's own matrix: remembered, to be made again for a new shape)
+        int i = 0;
+        while (i < g_nproj && g_proj[i] != c->r[0]) i++;
+        if (i == g_nproj && g_nproj < PROJ_MAX) g_proj[g_nproj++] = c->r[0];
+    }
+    g_proj_shape = shape;
+    if (shape != 1.0f) for (int k = 0; k < 4; k++) m[k] /= shape;
+    static float logged = 1;
+    if (shape != logged) {
+        LOG("[wide] the game's 16:9 views made %.3f:1 (%s)\n", base * shape, shape > 1 ? "wider" : shape < 1 ? "the sides trimmed" : "16:9");
+        logged = shape;
+    }
+}
+// Each frame (game_pace_present): a new shape (the window resized, fullscreen, the setting) - the projections seen are
+// marked dirty, so the game makes their matrices again and rt_projection_device32 changes them for it. One that is
+// gone (its memory no longer a sead::Projection: its class's doUpdateDeviceMatrix isn't 0xb0c034) is forgotten.
+static void projections_frame(void) {
+    float shape = view_shape();
+    if (shape == g_proj_shape || !g_nproj) return;
+    int kept = 0, marked = 0;
+    for (int i = 0; i < g_nproj; i++) {
+        uint32_t o = g_proj[i], vt = *gw32(o);
+        if (vt < 0x200000u || vt >= 0x2200000u || *gw32(vt + 0x30) != PROJ_DEVICE_FN) continue;
+        *(volatile uint8_t *)gw32(o + 4) = 1;  // (mDirty)
+        g_proj[kept++] = o, marked++;
+    }
+    g_nproj = kept;
+    LOG("[wide] the window's shape changed (%.3f -> %.3f): %d views made again\n", g_proj_shape, shape, marked);
+    g_proj_shape = shape;
 }
 
 // ------------------------------------------------------------------ the buttons the game gets (runtime/hle/input.c)
@@ -412,13 +462,11 @@ bool game_hud_holds(float x0, float x1, float y0, float y1, float tx, float ty) 
 int game_ui_hide_parked(void) { return 0; }
 bool game_ui_menu(void) { return false; }
 float game_hud_shift(void) { return 0; }
-// The game's 2D drawn in the window's shape by itself: its layouts' cameras are widened like the world's
-// (rt_projection_aspect32), so the renderer boxes none of it (exec.c ui_boxed)
-double game_ui_widened(void) {
-    extern double output_scale_shape(void);
-    double k = widescreen_allowed() ? output_scale_shape() : 1.0;
-    return k > 1.0 ? k : 1.0;
-}
+// The game's 2D isn't drawn in the window's shape by the game (its screens' views stay 16:9: rt_projection_device32):
+// the renderer boxes it into the window's 16:9 middle (exec.c ui_boxed)
+double game_ui_widened(void) { return 1.0; }
+// (its 3D tests depth, its 2D - the layouts - doesn't: exec.c ui_boxed fills the window with the one, boxes the other)
+bool game_ui_3d_by_depth(void) { return true; }
 
 void game_hooks_init(void) {  // (each boot, after dispatch_init)
     extern void motion_hooks_init(void);  // runtime/hle/motion.c

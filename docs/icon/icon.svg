@@ -1,59 +1,52 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-  <!-- Reluxe's icon: a white five-petaled flower on its stem, two leaves, over deep green. Original art: no characters
+  <!-- Reluxe's icon: a golden star over green hills under a blue sky, a cloud beside it. Original art: no characters
        or logos. Rendered to icon_1024.png, icon.ico, icon.icns and the Android launcher icons
        (tools/render_icon.sh). -->
   <defs>
-    <radialGradient id="ground" cx="0.5" cy="0.36" r="0.78">
-      <stop offset="0" stop-color="#9fdc5c"/>
-      <stop offset="0.45" stop-color="#3f9440"/>
-      <stop offset="1" stop-color="#0c3a35"/>
-    </radialGradient>
-    <radialGradient id="petal" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="262">
-      <stop offset="0.20" stop-color="#b9c4bd"/>
-      <stop offset="0.62" stop-color="#ffffff"/>
-      <stop offset="1" stop-color="#f1f5f0"/>
-    </radialGradient>
-    <radialGradient id="eye" cx="0.40" cy="0.36" r="0.66">
-      <stop offset="0" stop-color="#fff39a"/>
-      <stop offset="0.45" stop-color="#ffcf2b"/>
-      <stop offset="1" stop-color="#ef9a0c"/>
-    </radialGradient>
-    <linearGradient id="leaf" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#b4ec5a"/>
-      <stop offset="1" stop-color="#4f9f28"/>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1f78d8"/>
+      <stop offset="0.55" stop-color="#4fb0f2"/>
+      <stop offset="1" stop-color="#a9e2ff"/>
     </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.43" r="0.42">
+      <stop offset="0" stop-color="#fff7c2" stop-opacity="0.75"/>
+      <stop offset="1" stop-color="#fff7c2" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#8fdc4e"/>
+      <stop offset="1" stop-color="#3f9a2e"/>
+    </linearGradient>
+    <linearGradient id="hillFront" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#5cc63a"/>
+      <stop offset="1" stop-color="#23761f"/>
+    </linearGradient>
+    <radialGradient id="gold" gradientUnits="userSpaceOnUse" cx="470" cy="380" r="300">
+      <stop offset="0" stop-color="#fff4a0"/>
+      <stop offset="0.42" stop-color="#ffd12e"/>
+      <stop offset="1" stop-color="#f08a0c"/>
+    </radialGradient>
     <filter id="soft" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="16"/></filter>
     <clipPath id="sq"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath>
   </defs>
   <g clip-path="url(#sq)">
-    <rect x="100" y="100" width="824" height="824" fill="url(#ground)"/>
-    <!-- the stem and its leaves -->
-    <path d="M 520 560 C 530 690, 508 800, 492 960" fill="none" stroke="#12351c" stroke-width="58" stroke-linecap="round"/>
-    <path d="M 520 560 C 530 690, 508 800, 492 960" fill="none" stroke="#7fc93a" stroke-width="32" stroke-linecap="round"/>
-    <g stroke="#12351c" stroke-width="14" stroke-linejoin="round" fill="url(#leaf)">
-      <path d="M 508 850 C 430 740, 300 722, 196 764 C 240 872, 390 910, 508 850 Z"/>
-      <path d="M 512 806 C 590 690, 724 676, 834 722 C 784 832, 636 870, 512 806 Z"/>
+    <rect x="100" y="100" width="824" height="824" fill="url(#sky)"/>
+    <circle cx="512" cy="440" r="360" fill="url(#glow)"/>
+    <!-- a cloud -->
+    <g fill="#ffffff" stroke="#6f9fc8" stroke-width="10" stroke-linejoin="round">
+      <path d="M 640 300 C 640 262, 690 246, 712 270 C 726 232, 790 232, 802 272 C 842 262, 872 300, 850 330 L 650 330 C 626 328, 624 304, 640 300 Z"/>
     </g>
-    <path d="M 500 846 C 420 800, 330 780, 236 774 M 520 802 C 602 752, 700 730, 794 730" fill="none" stroke="#dcf7a4" stroke-width="9" stroke-linecap="round" opacity="0.8"/>
-    <!-- the flower -->
-    <ellipse cx="520" cy="452" rx="262" ry="246" fill="#04201c" opacity="0.5" filter="url(#soft)"/>
-    <g transform="translate(512 410)">
-      <g fill="#0f2a1c" stroke="#0f2a1c" stroke-width="34" stroke-linejoin="round">
-        <ellipse cx="0" cy="-143" rx="96" ry="112"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(72)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(144)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(216)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(288)"/>
-      </g>
-      <g fill="url(#petal)" stroke="#8d9b92" stroke-width="5">
-        <ellipse cx="0" cy="-143" rx="96" ry="112"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(72)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(144)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(216)"/>
-        <ellipse cx="0" cy="-143" rx="96" ry="112" transform="rotate(288)"/>
-      </g>
-      <circle r="76" fill="url(#eye)" stroke="#6b3c06" stroke-width="12"/>
-      <ellipse cx="-24" cy="-28" rx="22" ry="16" fill="#fffbe0" opacity="0.85" transform="rotate(-30 -24 -28)"/>
+    <g fill="#ffffff" stroke="#6f9fc8" stroke-width="10" stroke-linejoin="round" opacity="0.92">
+      <path d="M 170 232 C 170 204, 206 192, 222 210 C 234 182, 282 184, 290 214 C 318 208, 338 236, 322 256 L 182 256 C 162 254, 160 236, 170 232 Z"/>
     </g>
+    <!-- the hills -->
+    <path d="M 60 760 C 190 650, 330 640, 450 720 C 560 620, 760 600, 980 720 L 980 980 L 60 980 Z" fill="url(#hillBack)" stroke="#14431c" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M 60 850 C 240 760, 420 770, 560 850 C 690 790, 850 780, 980 830 L 980 980 L 60 980 Z" fill="url(#hillFront)" stroke="#14431c" stroke-width="14" stroke-linejoin="round"/>
+    <path d="M 150 812 C 230 780, 320 774, 400 790 M 640 822 C 720 802, 800 798, 880 812" fill="none" stroke="#c9f59a" stroke-width="9" stroke-linecap="round" opacity="0.7"/>
+    <!-- the star -->
+    <path d="M 512.0 186.0 L 581.4 352.5 L 761.2 367.0 L 624.2 484.5 L 666.0 660.0 L 512.0 566.0 L 358.0 660.0 L 399.8 484.5 L 262.8 367.0 L 442.6 352.5 Z" fill="#04203a" opacity="0.45" filter="url(#soft)" transform="translate(10 22)"/>
+    <path d="M 512.0 186.0 L 581.4 352.5 L 761.2 367.0 L 624.2 484.5 L 666.0 660.0 L 512.0 566.0 L 358.0 660.0 L 399.8 484.5 L 262.8 367.0 L 442.6 352.5 Z" fill="#5a2c04" stroke="#5a2c04" stroke-width="46" stroke-linejoin="round"/>
+    <path d="M 512.0 186.0 L 581.4 352.5 L 761.2 367.0 L 624.2 484.5 L 666.0 660.0 L 512.0 566.0 L 358.0 660.0 L 399.8 484.5 L 262.8 367.0 L 442.6 352.5 Z" fill="url(#gold)" stroke="#ffe27a" stroke-width="6" stroke-linejoin="round"/>
+    <path d="M 452 300 C 470 262, 490 232, 506 214" fill="none" stroke="#fffbe0" stroke-width="22" stroke-linecap="round" opacity="0.9"/>
+    <path d="M 330 382 C 360 380, 392 378, 420 376" fill="none" stroke="#fffbe0" stroke-width="16" stroke-linecap="round" opacity="0.75"/>
   </g>
 </svg>

@@ -28,7 +28,15 @@ void rt_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 #endif
 #endif
 #define GUEST_LO     GUEST_WINDOW
+#ifdef __APPLE__
+// macOS 27 puts memory of its own at random addresses in those 25 GB: free in 54 of 600 launches (2026-12-17, an M3 Max),
+// so even 20 tries (runtime/main.c reserve_guest_space) left one launch in five refused. The first 4 GB were free in all
+// 600, and a 32-bit game - the only one here - has everything in them (layout_choose); 64 KB more, for a read across
+// their end.
+#define GUEST_HI     (GUEST_WINDOW + 0x100010000ull)
+#else
 #define GUEST_HI     (GUEST_WINDOW + 0x240000000ull + HEAP_MAX)  // (25 GB)
+#endif
 // Where everything is depends on the game (runtime/arm32.c layout_choose): a 64-bit one has its own layout (below); a
 // 32-bit one (Pikmin 3) has all of it in the window's first 4 GB, its addresses the offsets from the window's start.
 typedef struct {

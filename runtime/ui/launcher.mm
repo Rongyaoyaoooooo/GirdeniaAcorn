@@ -25,6 +25,8 @@
 #include "osk.h"
 #include "theme.h"
 #include "clean_ui.h"
+
+static clean::Fonts g_fonts;  // (Inter in the start screen's atlas: clean_ui.h load_fonts)
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_sdl3.h"
 
@@ -105,7 +107,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.2e"
+#define LARECOMP_VERSION "v0.0.2f"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -793,7 +795,6 @@ enum Page { MAIN, SETTINGS, SETUP };  // SETTINGS: the in-game menu's tabs (runt
 static int g_refocus = MAIN;  // back on the main page: select the item of the page we came from (controllers)
 
 void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, void (*prelaunch)(float));  // menu.mm
-bool menu_window_header(float scale, ImFont *title_font, const char *title);  // menu.mm: the card, its title, a close X
 bool menu_key_event(const SDL_Event *e, void (*emit)(ImGuiKey key, bool down, void *ctx), void *ctx);  // menu.mm
 void menu_tabs_focus(bool first_tab);
 extern int g_tab_request_ext;
@@ -1593,21 +1594,10 @@ extern "C" void launcher_run(const char *root) {
     }
     if (!g_font_menu) g_font_small = g_font_menu = g_font_title = io.Fonts->AddFontDefault();
     // the start screen's own words (clean_ui.h): Inter (OFL, shipped: third_party/fonts/Inter), three weights, made
-    // large and drawn smaller (a 4K window's too); Settings keeps Baloo 2, the in-game menu's
-    {
-        static const ImWchar inter_ranges[] = {0x20, 0xFF, 0x2013, 0x2014, 0x2018, 0x201D, 0x2022, 0x2022, 0x2026, 0x2026,
-                                               0x2039, 0x203A, 0x2192, 0x2192, 0x2713, 0x2713, 0};
-        auto inter = [&](const char *file, float px) -> ImFont * {
-            char path[1024];
-            std::string dev = std::string("third_party/fonts/Inter/") + file;
-            if (!rt_resource(file, dev.c_str(), path, sizeof path)) return NULL;
-            return io.Fonts->AddFontFromFileTTF(path, px, NULL, inter_ranges);
-        };
-        clean::f_regular = inter("Inter-Regular.ttf", 48);
-        clean::f_semibold = inter("Inter-SemiBold.ttf", 48);
-        clean::f_bold = inter("Inter-Bold.ttf", 96);
-        if (!clean::f_regular) fprintf(stderr, "[launcher] Inter not found: ImGui's own font instead\n");
-    }
+    // large and drawn smaller (a 4K window's too)
+    g_fonts = clean::load_fonts(io.Fonts);  // (clean_ui.h; set again each frame: the in-game menu has its own)
+    clean::use(g_fonts);
+    if (!clean::f_regular) fprintf(stderr, "[launcher] Inter not found: ImGui's own font instead\n");
     ImGuiStyle &st = ImGui::GetStyle();
     theme::apply(st);  // (theme.h: buttons, popups, their dimming)
     st.Colors[ImGuiCol_Header] = ImVec4(0, 0, 0, 0);
@@ -1837,6 +1827,7 @@ extern "C" void launcher_run(const char *root) {
             float s = layout_scale(ds);  // layout scale: 1 at 1280 x 720
             // (Inter, built at 48 px: read at 15 on the start screen's pages, 17 in Settings' blocks)
             ImGui::GetIO().FontGlobalScale = s * ((page == SETTINGS ? 17.0f : 15.0f) / 48.0f);
+            clean::use(g_fonts);  // (the start screen's own atlas: after a game, the in-game menu's were set)
             if (page != MAIN) clean_backdrop(ImGui::GetBackgroundDrawList(), ds, ImVec2(0, 0), 0);
             float open = fade_open();
             if (open < 1) ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(0, 0, 0, (int)(255 * (1 - open))));

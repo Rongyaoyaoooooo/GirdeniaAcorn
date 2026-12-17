@@ -43,6 +43,10 @@ static bool g_log_values;
 
 void input_set_vibration(uint32_t handle, const float v[4]) {
     uint32_t npad = (handle >> 8) & 0xFF;
+    if (online_playing()) {  // (this player's own only, on player 1's controller here)
+        if ((int)npad != online_me()) return;
+        npad = 0;
+    }
     if (npad > 0 && npad < PADS_PLAYERS) {  // (players 2 to 4: pads.c)
         pads_vibration((int)npad, (int)(handle & 1), isfinite(v[AL]) ? v[AL] : 0, isfinite(v[AH]) ? v[AH] : 0);
         return;

@@ -134,6 +134,8 @@ SERVICE("time:s", time_s) { static_service(s, req, resp); }
 HLE_FUNC("_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE", time_std_user_now) {
     static int n;
     if (n++ < 3) LOG("[time] StandardUserSystemClock::GetCurrentTime (host clock)\n");
-    if (c->x[0]) *(int64_t *)(uintptr_t)c->x[0] = unix_now();
+    extern bool online_playing(void);  // (a session: the same clock in every copy)
+    extern int64_t online_clock(void);
+    if (c->x[0]) *(int64_t *)(uintptr_t)c->x[0] = online_playing() ? online_clock() : unix_now();
     c->x[0] = 0;  // ResultSuccess
 }

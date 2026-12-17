@@ -1,15 +1,19 @@
-// The game's steps, for telling whether two copies given the same buttons stay the same (what online co-op by buttons
-// alone would stand on). A step is one read of player 1's controller: the game does one per update, 60 a second.
+// The game's steps, made the same in every copy that gets the same buttons: what online co-op stands on (online.c). A
+// step is one read of player 1's controller: the game does one per update, 60 a second. In a session
+//   - the random numbers start from the session's seed instead of the clock: sead::Random's seeding (main 0xb0ebb4, the
+//     only function that does) takes the low half of the system tick;
+//   - each step begins once the game's other threads have done what they were given (loading, mostly), so a load takes
+//     as many steps on any computer.
+// Neither runs in a player's game otherwise.
 //
-// Tests (none of it runs in a player's game):
+// Tests:
 //   LARECOMP_INPUT_STEPS=1        the scripts' frames are steps, not frames presented (input.c)
-//   LARECOMP_STEPS_SEED=<n>       the game's random numbers start from n instead of the clock: sead::Random's seeding
-//                                 (main 0xb0ebb4, the only function that does) takes the low half of the system tick
-//   LARECOMP_STEPS_SETTLE=1       each step begins once the game's other threads have done what they were given (loading,
-//                                 mostly): a load takes as many steps on any computer
+//   LARECOMP_STEPS_SEED=<n>       the random numbers start from n, as in a session
+//   LARECOMP_STEPS_SETTLE=1       the steps settle, as in a session
 //   LARECOMP_STEPS_SLOW_READS=<n> each read of a game file takes up to n ms longer, at random (a slow disk)
 //   LARECOMP_STEPS_LOG=<file>     a line per step: the step, the course timer, lives, the course camera's box (its bits),
 //                                 the random numbers' state
+//   LARECOMP_STEPS_DRIFT=<step>   the random numbers changed at that step: a copy that isn't the others' any more
 //   LARECOMP_STEPS_DUMP=<step>:<file>  the game's memory at that step, to compare two runs' (zero pages left out)
 #include <stdio.h>
 #include <stdlib.h>
@@ -20,6 +24,7 @@
 #include "../hle.h"
 #include "../kernel.h"
 #include "../rt.h"
+#include "online.h"
 
 #ifdef _WIN32
 #include <windows.h>
@@ -35,7 +40,10 @@ HLE_FUNC("_ZN2nn2os13GetSystemTickEv", os_system_tick) {
     static int64_t seed = -2;
     if (seed == -2) seed = getenv("LARECOMP_STEPS_SEED") ? atoll(getenv("LARECOMP_STEPS_SEED")) : -1;
     uint64_t t = rt_ticks();
-    if (seed >= 0 && c->r[14] == RANDOM_SEED_LR) t = (uint64_t)seed;
+    if (c->r[14] == RANDOM_SEED_LR) {
+        if (online_playing()) t = online_rules()->seed;
+        else if (seed >= 0) t = (uint64_t)seed;
+    }
     ST64(c->x[0], t);
 }
 
@@ -80,22 +88,41 @@ static void settle(uint64_t step) {
     extern KThread *_Atomic g_present_thread;  // runtime/hle/game.c
     static int on = -1;
     if (on < 0) on = getenv("LARECOMP_STEPS_SETTLE") && atoi(getenv("LARECOMP_STEPS_SETTLE"));
-    if (!on) return;
+    if (!on && !online_playing()) return;
     KThread *late;
-    uint64_t took = kernel_settle(g_present_thread, &late);
+    uint64_t took = kernel_settle(g_present_thread, online_playing() ? 30000000000ull : 2000000000ull, &late);
     static uint64_t sum, most, n, slow;
     static int said;
     sum += took, n++, slow += took > 1000000;
     if (took > most) most = took;
-    if (late && said++ < 20) LOG("[steps] step %llu: thread %x (prio %d, core %d) was still busy after 2 s\n", (unsigned long long)step, late->handle, late->prio, late->core);
+    if (late && said++ < 20) LOG("[steps] step %llu: thread %x (prio %d, core %d) was still busy: not waited for any longer\n", (unsigned long long)step, late->handle, late->prio, late->core);
     if (n == 1200) {
         LOG("[steps] settling, the last 1200 steps: %.3f ms on average, %.1f ms at most, %llu over 1 ms\n", sum / 1200 / 1e6, most / 1e6, (unsigned long long)slow);
         sum = most = n = slow = 0;
     }
 }
 
+// What this step's state is, as far as it tells copies apart: the random numbers, the course's timer, its camera's height
+// (its sides depend on the window's shape)
+uint64_t steps_state(void) {
+    extern uint32_t cheats_course_timer(void);
+    uint32_t w[8] = {0}, rnd = LD32(GUEST_WINDOW + RANDOM_PTR), tm = cheats_course_timer(), m = tm ? g_bgscroll : 0;
+    if (rnd >= 0x10000000u && rnd < 0xF0000000u && !(rnd & 3))
+        for (int i = 0; i < 4; i++) w[i] = LD32(GUEST_WINDOW + rnd + 4 * i);
+    if (tm) w[4] = LD32(GUEST_WINDOW + tm + 0x14);
+    if (m >= 0x10000000u && m < 0xF0000000u && !(m & 3)) w[5] = LD32(GUEST_WINDOW + m + 0x2c), w[6] = LD32(GUEST_WINDOW + m + 0x34);
+    uint64_t h = 14695981039346656037ull;
+    for (int i = 0; i < 8; i++) h = (h ^ w[i]) * 1099511628211ull;
+    return h;
+}
+RT_ON_RESET(steps_reset) { g_bgscroll = 0; }
+
 void steps_step(uint64_t step) {  // (input.c fill_state: before the game gets this step's buttons)
     settle(step);
+    static long long drift = -1;
+    if (drift < 0) drift = getenv("LARECOMP_STEPS_DRIFT") ? atoll(getenv("LARECOMP_STEPS_DRIFT")) : 0;
+    uint32_t rs = drift && step == (uint64_t)drift ? LD32(GUEST_WINDOW + RANDOM_PTR) : 0;
+    if (rs) ST32(GUEST_WINDOW + rs, LD32(GUEST_WINDOW + rs) ^ 1), LOG("[steps] test: the random numbers changed at step %llu\n", (unsigned long long)step);
     static FILE *log;
     static const char *dump;
     static unsigned long long dump_at;

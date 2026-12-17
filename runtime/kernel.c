@@ -494,7 +494,7 @@ void kernel_run_main(KThread *t, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t
 Cpu *kernel_current_cpu(void) { return t_cur ? &t_cur->cpu : NULL; }
 KThread *kernel_current_thread(void) { return t_cur; }
 
-uint64_t kernel_settle(KThread *skip, KThread **late) {
+uint64_t kernel_settle(KThread *skip, uint64_t most, KThread **late) {
     uint64_t t0 = plat_now_ns(), now = t0;
     *late = NULL;
     kernel_host(true);  // (this thread is out of the way of those on its core)
@@ -506,7 +506,7 @@ uint64_t kernel_settle(KThread *skip, KThread **late) {
         pthread_mutex_unlock(&g_klock);
         now = plat_now_ns();
         if (!busy || g_rt_unwind) break;
-        if (now - t0 > 2000000000ull) { *late = busy; break; }
+        if (now - t0 > most) { *late = busy; break; }
         if (now - t0 < 2000000) sched_yield();
         else plat_sleep_until_ns(now + 200000);
     }

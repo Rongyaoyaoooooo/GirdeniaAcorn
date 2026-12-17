@@ -47,6 +47,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
 - Co-op for two to four players on one computer: connect a controller for each player and press any button on it, then
   choose how many are playing after picking a save file (or pause and pick Change Players). With one controller, the
   keyboard can be player 2 (Controls tab: Keyboard plays as). If a controller disconnects, the game waits for it
+- Online co-op for two to four players, each on their own computer, through a private relay with a room code: see
+  [Online co-op](#online-co-op)
 - Button prompts that match your controller (Xbox, PlayStation, Nintendo or keyboard), drawn in the game's style, and
   every button rebindable from the Controls tab, each with the action it does in the game
 - Blue Toad and Yellow Toad on the character select: a button over one Toad's card picks the other (Y, Triangle or a
@@ -108,6 +110,30 @@ shortcuts (Steam, Playnite) keep working; on Linux the AppImage replaces itself 
 the new version needs the game code built again, the start screen does that from the game files already there. The
 check only asks GitHub for the newest release; turn it off in Settings > Prelaunch (Check for updates).
 
+### Online co-op
+
+Two to four players, each on their own computer (Windows, Linux and Steam Deck can play together), in the same course
+as if you shared a couch. Everyone needs the same version of Reluxe and their own copy of the game.
+
+1. The host opens **Online co-op** on the start screen, picks **Create a room** and sends friends the six-character code.
+2. Friends open **Online co-op**, type the code under **Join a room** and press **Join**.
+3. Once everyone is in the list, the host presses **Start game**. Player 1 (the host) goes through the menus and picks
+   how many are playing; everyone picks a character and plays with their own controller or keyboard.
+
+- **Saves:** the game uses the host's save, and the host keeps the progress. Everyone else plays on a copy: their own
+  save isn't touched.
+- **Settings:** the host's Gameplay settings, Cheats tab switches and language count for everyone. Video settings are
+  each player's own, but the picture is 16:9 at most (16:10 on a Steam Deck), so that everyone's game is the same one.
+  Fast-forward, cheat files and mods that change the game's files are off; texture mods stay on.
+- **Private relay** (on by default): everything goes through a relay, so players never see each other's internet
+  address, and there are no ports to open. Turned off, Reluxe connects straight to the other player when it can, which
+  can be quicker but shows them your address. If either of you has it on, the relay is used.
+- **How it works:** every computer runs the whole game, and only the players' button presses travel between them. Your
+  own presses wait a few frames so that they arrive everywhere in time; Reluxe keeps that as short as the connection
+  allows (Settings > Controls > Online input delay). One computer that can't keep up slows the game down for everyone.
+- Nobody can join once the game has started. If a friend drops out, the others play on; if the host leaves, the session
+  ends.
+
 ### Starting from a launcher (Playnite, Steam, ...)
 
 `--play` starts Reluxe without its start screen, for a game launcher's shortcut (Playnite: the game's Actions;
@@ -145,6 +171,8 @@ hand:
 - **Your setup**: the controller (and whether you start Reluxe through Steam or another launcher), your display,
   aspect ratio and frame rate, HDR, mods or a texture pack, your CPU and graphics card.
 - **A screenshot or a short video** for anything you can see.
+- **For a problem in online co-op**: the logs of both the host and the player it happened to, if you can get them. No
+  addresses or whole room codes are in them.
 - **Your save** can help too: zip up the `save` folder under `user`.
 
 Ideas and feature requests go on
@@ -156,6 +184,7 @@ where others can upvote them; if someone asked already, upvote theirs.
 [docs/BUILD-windows.md](docs/BUILD-windows.md) has the tools (MSYS2's UCRT64 clang, Python 3.12). With the game's
 files in `extracted/reluxe/` (`exefs` and `romfs`):
 
+    tools/build_netdeps.sh windows   # once: online co-op's libraries (without them: no online co-op)
     make gen        # the game's C code from your exefs (tools/gen32.py), about a minute
     make -j12       # build/reluxe.exe and the game code library, build/reluxe/reluxegame.dll
     build/reluxe.exe    # the start screen; --play goes straight into the game
@@ -181,7 +210,8 @@ Reluxe's code - LAS Recomp's, PrimeRecomp's, Spaceship's and the changes made fo
 open source under the [MIT License](LICENSE). Third-party components keep their own licenses: Dear ImGui (MIT), Vulkan
 Memory Allocator (MIT), SMAA (MIT), AMD FSR 1 (MIT), AMD's FSR API headers (MIT), bcdec (MIT), miniz (MIT), zstd (BSD),
 code ported from Ryujinx (MIT), the Baloo 2 and Inter fonts (SIL OFL 1.1), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically),
-shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD: Apache 2.0 with LLVM exceptions) and the game
+shaderc (Apache 2.0), online co-op's libdatachannel and libjuice (MPL 2.0), usrsctp (BSD), plog (MIT) and Mbed TLS
+(Apache 2.0) - linked statically, their texts and sources in the `licenses` folder -, the Zig compiler (MIT; its LLVM / Clang / LLD: Apache 2.0 with LLVM exceptions) and the game
 code generator helper's bundled libraries (Capstone: BSD; Unicorn: GPL 2.0 - the helper is a separate program the
 setup runs; python-lz4: BSD). The license covers Reluxe's code only - it grants nothing for Nintendo's game, which you
 must supply yourself.

@@ -23,6 +23,7 @@
 #include "imgui_internal.h"  // (SetKeyOwner)
 #include "option_rows.h"
 #include "osk.h"
+#include "../hle/online.h"
 #include "theme.h"
 #include "clean_ui.h"
 #include "game_font.h"
@@ -112,7 +113,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.3a"
+#define LARECOMP_VERSION "v0.0.3b"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -796,7 +797,7 @@ static float fade_open(void) {  // how far it has come in, now: 0 black - 1 all 
 
 // ------------------------------------------------------------------ screen
 static ImFont *g_font_title, *g_font_menu, *g_font_small;
-enum Page { MAIN, SETTINGS, SETUP };  // SETTINGS: the in-game menu's tabs (runtime/ui/menu.mm)
+enum Page { MAIN, SETTINGS, SETUP, ONLINE };  // SETTINGS: the in-game menu's tabs (runtime/ui/menu.mm)
 static int g_refocus = MAIN;  // back on the main page: select the item of the page we came from (controllers)
 
 // menu.mm: Reluxe's Settings, the whole screen in the menu's look; true when it should close
@@ -1585,6 +1586,149 @@ static float job_card(ImDrawList *dl, ImVec2 a, float w, float s, const std::str
     return b.y + 14 * s;
 }
 
+// ---- Online co-op (runtime/hle/online.c): a room made or joined with a code, who's in it, and the start. True: back to
+// the main page.
+static void online_text_row(ImDrawList *dl, ImVec2 a, float w, float h, float s, const char *label) {
+    clean::card(dl, a, ImVec2(a.x + w, a.y + h), s);
+    ImVec2 z = clean::measure(clean::f_semibold, 15 * s, label);
+    clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(a.x + 20 * s, a.y + (h - z.y) * 0.5f), clean::u32(clean::text), label);
+}
+static bool online_page(ImVec2 ds, float s, bool typing) {
+    static const ImVec4 k_player[ONLINE_PLAYERS] = {clean::accent, clean::good, ImVec4(0.933f, 0.435f, 0.663f, 1), clean::gold};
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    OnlineView v;
+    online_view(&v);
+    bool in_room = v.phase == ON_ROOM || v.phase == ON_STARTING || v.phase == ON_PLAYING, opening = v.phase == ON_OPENING;
+    hero_load((int)(30 * s));  // (the icon beside the name)
+    brand(dl, ImVec2(28 * s, 21 * s), s);
+    float bz = 36 * s;
+    bool back = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, in_room || opening ? "Leave" : "Back");
+    static int seen_frame = -10, seen_phase = -1, focus_first;  // (the controller's cursor on the page's first button)
+    int phase = in_room + (in_room && v.players >= 2);  // (and on Start game as the first friend comes in)
+    if (seen_frame != ImGui::GetFrameCount() - 1 || seen_phase != phase) focus_first = 4;
+    seen_frame = ImGui::GetFrameCount(), seen_phase = phase;
+    bool focus = focus_first > 0 && !typing;
+    if (focus_first) focus_first--;
+
+    float W = fminf(ds.x - 112 * s, 820 * s), x0 = (ds.x - W) * 0.5f, y = 84 * s, hs = 26 * s, is = 14.5f * s;
+    auto para = [&](const char *t, float size, const ImVec4 &col, float gap) {
+        clean::draw_text(dl, clean::f_regular, size, ImVec2(x0, y), clean::u32(col), t, W);
+        y += clean::measure(clean::f_regular, size, t, W).y + gap;
+    };
+    if (!in_room) {
+        clean::draw_text(dl, clean::f_bold, hs, ImVec2(x0, y), clean::u32(clean::text), "Online co-op");
+        y += hs * 1.3f;
+        std::string intro = std::string("Two to four players, each on their own computer, in the same course as if you shared a "
+                            "couch. Everyone needs Reluxe ") + LARECOMP_VERSION + " and their own copy of the game.";
+        para(intro.c_str(), is, clean::text_dim, 20 * s);
+        // the name the others see
+        float h = 58 * s, fh = 15 * s + 18 * s;
+        static char name[ONLINE_NAME + 1];
+        static bool have_name;
+        if (!have_name) have_name = true, snprintf(name, sizeof name, "%s", g_settings.online_name);
+        online_text_row(dl, ImVec2(x0, y), W, h, s, "Your name");
+        ImGui::SetCursorScreenPos(ImVec2(x0 + 200 * s, y + (h - fh) * 0.5f));
+        ImGui::SetNextItemWidth(W - 220 * s);
+        if (ui_input_text("##name", name, sizeof name, 0, "Player", "Your name"))
+            snprintf(g_settings.online_name, sizeof g_settings.online_name, "%s", name);
+        y += h + 10 * s;
+        if (file_row("create", clean::I_PEOPLE, "Create a room", "You host: the game uses your save, and friends join with your room's code.",
+                     false, opening && v.host ? "Creating..." : "Create", ImVec2(x0, y), W, s, !opening, focus, clean::PRIMARY)) {
+            settings_save();
+            online_host();
+        }
+        y += 68 * s + 10 * s;
+        static char code[12];
+        float jb = 120 * s;
+        online_text_row(dl, ImVec2(x0, y), W, h, s, "Join a room");
+        ImGui::SetCursorScreenPos(ImVec2(x0 + 200 * s, y + (h - fh) * 0.5f));
+        ImGui::SetNextItemWidth(W - 220 * s - jb - 16 * s);
+        bool enter = ui_input_text("##code", code, sizeof code, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CharsUppercase |
+                                   ImGuiInputTextFlags_CharsNoBlank, "The room's code", "Room code");
+        bool join = clean::button("join", opening && !v.host ? "Joining..." : "Join", ImVec2(x0 + W - 20 * s - jb, y + (h - 38 * s) * 0.5f),
+                                  ImVec2(jb, 38 * s), clean::SECONDARY, s, clean::I_NONE, !opening && strlen(code) >= 6);
+        if ((enter || join) && !opening && code[0]) settings_save(), online_join(code);
+        y += h + 18 * s;
+        {   // how the copies connect
+            bool relay = g_settings.online_mode == 0;
+            if (clean::toggle("relay", ImVec2(x0, y + 1 * s), &relay, s, !opening)) g_settings.online_mode = relay ? 0 : 1, settings_save();
+            float tx = x0 + 56 * s, tw = W - 56 * s;
+            clean::draw_text(dl, clean::f_semibold, 14.5f * s, ImVec2(tx, y), clean::u32(clean::text), "Private relay");
+            const char *d = "On: everything goes through Reluxe's relay, so players never see each other's internet address. Off: "
+                            "connects straight to the other player when it can, which can be quicker, but shows them your "
+                            "address.";
+            clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(tx, y + 21 * s), clean::u32(clean::text_dim), d, tw);
+            y += 21 * s + clean::measure(clean::f_regular, 13 * s, d, tw).y + 18 * s;
+        }
+        if (opening || v.message[0]) y = job_card(dl, ImVec2(x0, y), W, s, v.message[0] ? v.message : "Connecting...", "", !opening);
+    } else {
+        clean::draw_text(dl, clean::f_regular, is, ImVec2(x0, y), clean::u32(clean::text_dim), v.host ? "Your room's code" : "You're in room");
+        y += is * 1.4f;
+        clean::draw_text(dl, clean::f_bold, 44 * s, ImVec2(x0, y), clean::u32(clean::text), v.code);
+        if (v.host) {
+            float cw = clean::measure(clean::f_bold, 44 * s, v.code).x;
+            static double copied = -10;
+            if (clean::button("copy", ImGui::GetTime() - copied < 2 ? "Copied" : "Copy", ImVec2(x0 + cw + 20 * s, y + 8 * s), ImVec2(100 * s, 38 * s),
+                              clean::SECONDARY, s))
+                SDL_SetClipboardText(v.code), copied = ImGui::GetTime();
+        }
+        y += 44 * s * 1.25f;
+        para(v.host ? "Friends open Online co-op on their start screen and type this code to join." : "The host starts the game when everyone is in.",
+             is, clean::text_dim, 18 * s);
+        for (int i = 0; i < ONLINE_PLAYERS; i++) {
+            float h = 48 * s;
+            ImVec2 a(x0, y), b(x0 + W, y + h);
+            bool here = i < v.players;
+            clean::card(dl, a, b, s);
+            ImVec2 c(a.x + 32 * s, a.y + h * 0.5f);
+            if (here) dl->AddCircleFilled(c, 13 * s, clean::u32(k_player[i]), 32);
+            else dl->AddCircle(c, 13 * s, clean::u32(clean::border), 32, 2 * s);
+            char n[4], right[64] = "";
+            snprintf(n, sizeof n, "%d", i + 1);
+            ImVec2 z = clean::measure(clean::f_bold, 15 * s, n);
+            clean::draw_text(dl, clean::f_bold, 15 * s, ImVec2(c.x - z.x * 0.5f, c.y - z.y * 0.5f), clean::u32(here ? clean::bg : clean::text_faint), n);
+            std::string who = here ? v.p[i].name : "Open";
+            if (here && i == v.me) who += " (you)";
+            ImVec2 wz = clean::measure(clean::f_semibold, 15 * s, who.c_str());
+            clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(a.x + 60 * s, c.y - wz.y * 0.5f), clean::u32(here ? clean::text : clean::text_faint), who.c_str());
+            if (here && i != v.me && v.p[i].ping >= 0)
+                snprintf(right, sizeof right, "%s%d ms%s", i == 0 ? "Host, " : "", v.p[i].ping, !strcmp(v.p[i].route, "relay") ? ", relay" : "");
+            else if (here && i == 0) snprintf(right, sizeof right, "Host");
+            ImVec2 rz = clean::measure(clean::f_regular, 13 * s, right);
+            clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(b.x - 20 * s - rz.x, c.y - rz.y * 0.5f), clean::u32(clean::text_dim), right);
+            y += h + 8 * s;
+        }
+        y += 6 * s;
+        para("The host's save is used and keeps the progress; everyone else's own save stays as it is. The host's Gameplay "
+             "settings count for all. Online, the picture is 16:9 at most, and fast-forward, cheat files and mods of the game's "
+             "files are off.", 13 * s, clean::text_dim, 14 * s);
+        float bw = 170 * s, bh = 46 * s, by = ds.y - 74 * s;
+        const char *status = v.message[0] ? v.message : v.phase != ON_ROOM ? "Starting..." : v.host && v.players < 2 ? "Waiting for a friend to join..."
+                             : !v.host ? "Waiting for the host to start..." : "";
+        clean::draw_text(dl, clean::f_regular, 14 * s, ImVec2(x0, by + 14 * s), clean::u32(clean::text_dim), status);
+        if (v.host) {
+            if (focus && v.players >= 2) ImGui::SetKeyboardFocusHere();
+            if (clean::button("start", "Start game", ImVec2(x0 + W - bw, by), ImVec2(bw, bh), clean::PRIMARY, s, clean::I_PLAY,
+                              v.phase == ON_ROOM && v.players >= 2))
+                online_start();
+        }
+        if (clean::button("leave", v.host ? "Close room" : "Leave", ImVec2(x0 + W - bw * (v.host ? 1.75f : 0.75f) - (v.host ? 12 * s : 0), by),
+                          ImVec2(bw * 0.75f, bh), clean::SECONDARY, s, clean::I_NONE, v.phase == ON_ROOM))
+            online_leave();
+    }
+    bool b = !typing && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false));
+    if (in_room) {  // (B doesn't drop everyone out of a room: the Leave button does, and the cross)
+        if (back) online_leave();
+        return false;
+    }
+    if (back || b) {
+        online_leave();
+        settings_save();
+        return true;
+    }
+    return false;
+}
+
 extern "C" void launcher_run(const char *root) {
     (void)root;  // (the game's folder: the one picked here - title_root)
     { extern void settings_load(void); settings_load(); }
@@ -1685,12 +1829,27 @@ extern "C" void launcher_run(const char *root) {
             page = SETTINGS, menu_tabs_focus(true);
         if (pg && !strncmp(pg + 1, "bubble", 6)) pick_title(atoi(pg + 7));  // (main page, with that game picked)
         if (pg && !strcmp(pg + 1, "setup")) page = SETUP;
+        if (pg && !strncmp(pg + 1, "online", 6)) {  // online, online:host, online:join (LARECOMP_ONLINE_CODE_FILE's code)
+            page = ONLINE;
+            if (!strcmp(pg + 1, "online:host")) online_host();
+            if (!strcmp(pg + 1, "online:join")) {
+                char c[16] = "";
+                FILE *f = getenv("LARECOMP_ONLINE_CODE_FILE") ? fopen(getenv("LARECOMP_ONLINE_CODE_FILE"), "r") : NULL;
+                if (f) { if (!fgets(c, sizeof c, f)) c[0] = 0; fclose(f); }
+                online_join(c);
+            }
+        }
         if (const char *p = getenv("LARECOMP_LAUNCHER_PICK")) g_src = p;  // (as if chosen)
         if (pg && !strncmp(pg + 1, "fail", 4)) page = SETUP, set_failure(atoi(pg + 5));  // (the failure messages)
         if (pg && !strncmp(pg + 1, "settings", 8) && pg[9] == ':') g_tab_request_ext = atoi(pg + 10);  // settings:<tab>
         if (pg && !strcmp(pg + 1, "delete")) page = SETUP, g_confirm_delete = true;
         if (pg && !strcmp(pg + 1, "tip")) g_settings.menu_tip_seen = false, g_tip_test = true;
         if (pg && !strcmp(pg + 1, "update")) g_update_test = true;  // (the UPDATE dialog, once the check has found one)
+    }
+    {   // back from an online session that ended by itself: its page, saying why
+        OnlineView ov;
+        online_view(&ov);
+        if (ov.phase == ON_OFF && ov.message[0] && status().empty()) page = ONLINE;
     }
     static int runs;  // (test: =once - only the first time, so a "Quit to Start Screen" reboot lands here)
     const char *ap = getenv("LARECOMP_LAUNCHER_AUTOPLAY");
@@ -1940,7 +2099,8 @@ extern "C" void launcher_run(const char *root) {
                           "up takes a few minutes, once.", btn = "Set up", bic = clean::I_DOWNLOAD;
                 float hz = 168 * s, hs = 30 * s, ss = 15 * s, bw = 240 * s, bh = 52 * s, wrap = fminf(540 * s, ds.x - 96 * s);
                 ImVec2 subz = clean::measure(clean::f_regular, ss, sub.c_str(), wrap);
-                float total = hz + 30 * s + hs * 1.25f + 10 * s + subz.y + 30 * s + bh + 14 * s + 30 * s;
+                bool can_online = ready && !busy && online_available();
+                float total = hz + 30 * s + hs * 1.25f + 10 * s + subz.y + 30 * s + bh + 14 * s + 30 * s + (can_online ? 56 * s : 0);
                 float top = 70 * s, bottom = ds.y - 44 * s, cx = ds.x * 0.5f;
                 float y = top + fmaxf(0, (bottom - top - total) * 0.5f);
                 clean_backdrop(ImGui::GetBackgroundDrawList(), ds, ImVec2(cx, y + hz * 0.5f), hz * 1.7f);
@@ -1953,7 +2113,13 @@ extern "C" void launcher_run(const char *root) {
                 if (to_game) ImGui::SetKeyboardFocusHere();
                 if (to_game && g_refocus == SETUP) g_refocus = MAIN;
                 bool go = clean::button("main", btn.c_str(), ImVec2(cx - bw * 0.5f, y), ImVec2(bw, bh), clean::PRIMARY, s, bic, true, 17 * s);
-                y += bh + 14 * s;
+                y += bh + 12 * s;
+                if (can_online) {
+                    if (g_refocus == ONLINE) ImGui::SetKeyboardFocusHere(), g_refocus = MAIN;  // (back from it)
+                    if (clean::button("online", "Online co-op", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, 44 * s), clean::SECONDARY, s, clean::I_PEOPLE, true, 15 * s))
+                        page = ONLINE;
+                    y += 56 * s;
+                }
                 bool files = false;
                 if (ready && !busy) {  // (Reluxe's copy of the game files: how much room, Delete)
                     const char *l = "Game files";
@@ -1998,6 +2164,9 @@ extern "C" void launcher_run(const char *root) {
                 sync_popup(s);  // (save sync: both saves changed - which to keep)
                 ImGui::PopStyleVar();
                 ImGui::EndDisabled();
+            } else if (page == ONLINE) {
+                if (online_page(ds, s, typing)) page = MAIN, g_refocus = ONLINE;
+                if (online_go()) play = true;  // (everyone has the host's save: the game)
             } else if (page == SETTINGS) {
                 // Reluxe's Settings (runtime/ui/menu.mm), as in the game: the whole window in the menu's look - the red
                 // tab bar (LB / RB), the pages' rows, the buttons along the bottom; B / Esc or Close back here

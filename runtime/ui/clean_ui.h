@@ -92,7 +92,7 @@ inline std::string fit(ImFont *f, float size, const std::string &t, float w) {
 
 // ------------------------------------------------------------------ icons, drawn (c: the middle, z: the size)
 enum Icon { I_NONE, I_PLAY, I_GEAR, I_CLOSE, I_FOLDER, I_BOX, I_DOWNLOAD, I_CHECK, I_HEART, I_BACK, I_TRASH, I_WARN,
-            I_CHAT };
+            I_CHAT, I_PEOPLE };
 inline void icon(ImDrawList *dl, Icon k, ImVec2 c, float z, ImU32 col) {
     float t = fmaxf(1.2f, z * 0.11f);
     switch (k) {
@@ -112,6 +112,16 @@ inline void icon(ImDrawList *dl, Icon k, ImVec2 c, float z, ImU32 col) {
         }
         dl->PathStroke(col, ImDrawFlags_Closed, t);
         dl->AddCircle(c, rh, col, 16, t);
+        break;
+    }
+    case I_PEOPLE: {  // (two heads and shoulders)
+        for (int i = 0; i < 2; i++) {
+            float x = c.x + (i ? z * 0.22f : -z * 0.22f), y = c.y - z * 0.16f;
+            dl->AddCircleFilled(ImVec2(x, y), z * 0.15f, col, 16);
+            dl->PathClear();
+            dl->PathArcTo(ImVec2(x, c.y + z * 0.34f), z * 0.21f, 3.14159265f, 6.2831853f, 14);
+            dl->PathFillConvex(col);
+        }
         break;
     }
     case I_CLOSE: {

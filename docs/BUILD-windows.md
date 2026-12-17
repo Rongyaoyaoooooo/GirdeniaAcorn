@@ -12,6 +12,11 @@ This installs MSYS2 (UCRT64: clang, lld, make, SDL3, FFmpeg, Vulkan loader + hea
 Allocator, validation layers), Python 3.12 for the tools (`tools\venv`: unicorn, capstone, lz4) and switches the
 clone to LF line endings.
 
+Online co-op's libraries, from an MSYS2 UCRT64 shell (pinned sources, checked; into `build/deps-win`). Without them the
+build has no online co-op:
+
+    tools/build_netdeps.sh windows
+
 ## Build
 From an MSYS2 UCRT64 shell, or Git Bash with MSYS2 first on PATH:
 

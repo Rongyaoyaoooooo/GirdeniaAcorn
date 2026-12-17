@@ -296,10 +296,17 @@ int main(int argc, char **argv) {
         free((void *)g_romfs_dir);
         g_romfs_dir = strdup(romfs);
         LOG("[title] %s (%s v%s), from %s\n", title_now()->port, title_now()->name, title_now()->version, root);
-        recomp_saves_before_boot();  // (save sync: the server's answer first - a newer save goes in before the game reads it)
+        extern void online_test_room(void), online_booted(bool up);  // runtime/hle/online.c
+        extern bool online_playing(void), online_lost(void);
+        online_test_room();
+        if (online_lost()) { title = !getenv("LARECOMP_ONLINE"); continue; }  // (a session that broke off as it was starting)
+        online_booted(true);
+        if (!online_playing())  // (a session starts from the save its host sent: it was synced before that)
+            recomp_saves_before_boot();  // (save sync: the server's answer first - a newer save goes in before the game reads it)
         boot(root);
         int kind = ui_run();  // window and input on the main thread; returns when a reboot is requested
         teardown();
+        online_booted(false);
         recomp_saves_resume();  // (save sync: the next boot is checked with the server again)
         title = kind == RT_REBOOT_TITLE;
     }

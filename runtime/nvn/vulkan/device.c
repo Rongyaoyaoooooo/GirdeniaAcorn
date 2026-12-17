@@ -1149,6 +1149,8 @@ void backend_present_window(NvnTexture *t) {
                        cr[1] + cr[3] <= (int)t->height && (cr[2] < (int)t->width || cr[3] < (int)t->height);
         uint32_t gw = cropped ? (uint32_t)cr[2] : t->width, gh = cropped ? (uint32_t)cr[3] : t->height;
         OutScale os;
+        extern _Atomic bool g_window_wide;  // (game.c: online no wider than 16:9)
+        g_window_wide = dw * 9 > dh * 16 * 1.005;
         output_scale(dw, dh, gw, gh, widescreen_allowed(), SDL_GetTicksNS() / 1e9, -1, &os);
         double sx = os.sx, sy = os.sy, vx = os.vx, vy = os.vy, vw = os.vw, vh = os.vh, shape = os.shape;
         float crop[4] = {0, 0, 1, 1};  // uv origin and size (the whole image)

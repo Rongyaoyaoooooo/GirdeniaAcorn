@@ -384,6 +384,11 @@ void mods_move(int i, int to) {
 }
 
 int mods_romfs_roots(char (*root)[1100], char (*name)[256], int max) {
+    extern bool online_playing(void);
+    if (online_playing()) {  // (every copy must have the same game: texture mods stay on)
+        LOG("[mods] online: mods of the game's own files are off\n");
+        return 0;
+    }
     pthread_mutex_lock(&g_lock);
     int n = 0;
     for (int i = 0; i < g_n && n < max; i++) {

@@ -865,7 +865,8 @@ HLE_FUNC("_ZN2nn3hid21GetSixAxisSensorStateEPNS0_18SixAxisSensorStateERKNS0_19Si
     SixAxisState *s = (SixAxisState *)(uintptr_t)c->x[0];
     memset(s, 0, sizeof *s);
     s->dir[0] = s->dir[4] = s->dir[8] = 1;
-    if (!sensor_on()) return;  // (disconnected: attributes 0)
+    extern bool online_playing(void);
+    if (!sensor_on() || online_playing()) return;  // (disconnected: attributes 0; online only buttons and sticks travel)
     if (wiimote_drives()) {
         extern uint64_t vk_frame_counter(void);
         wiimote_motion(s, vk_frame_counter());

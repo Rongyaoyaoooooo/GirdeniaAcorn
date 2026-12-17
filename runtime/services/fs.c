@@ -31,6 +31,8 @@ static const char *save_dir_default(void) {
     snprintf(dir, sizeof dir, "user/%s/save", title_now()->key);
     return dir;
 }
+// the player's own (runtime/hle/online.c: the host's goes to everyone)
+const char *fs_save_dir(void) { return getenv("LARECOMP_SAVE_DIR") ? getenv("LARECOMP_SAVE_DIR") : save_dir_default(); }
 
 // ------------------------------------------------------------------ the base RomFS image
 // The game reads its data as one raw RomFS image. It's served from the player's romfs/ folder: the header and tables
@@ -1235,6 +1237,8 @@ static Service *open_host_fs(const char *sub) {
     HostFs *fs = calloc(1, sizeof *fs);
     if (!g_save_dir) g_save_dir = save_dir_default();
     if (getenv("LARECOMP_SAVE_DIR")) g_save_dir = getenv("LARECOMP_SAVE_DIR");  // test runs use a scratch copy
+    extern const char *online_save_dir(void);
+    if (online_save_dir()) g_save_dir = online_save_dir();  // (a guest in a session: a copy of the host's, never their own)
     snprintf(fs->root, sizeof fs->root, "%s/%s", g_save_dir, sub);
     char cmd[1200];
     snprintf(cmd, sizeof cmd, "%s", fs->root);

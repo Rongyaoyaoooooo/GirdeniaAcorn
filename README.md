@@ -44,6 +44,9 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
 - Gameplay tab: save after every course (on by default; the game saves as it does after a tower or castle), retry
   after losing a life (straight back into the course after the wipe, without the map), and the mid-air spin on the jump
   buttons off by default (A or B pressed again in the air no longer spins; R and ZR still do)
+- Co-op for two to four players on one computer: connect a controller for each player and press any button on it, then
+  choose how many are playing after picking a save file (or pause and pick Change Players). With one controller, the
+  keyboard can be player 2 (Controls tab: Keyboard plays as). If a controller disconnects, the game waits for it
 - Button prompts that match your controller (Xbox, PlayStation, Nintendo or keyboard), drawn in the game's style, and
   every button rebindable from the Controls tab, each with the action it does in the game
 - Blue Toad and Yellow Toad on the character select: a button over one Toad's card picks the other (Y, Triangle or a

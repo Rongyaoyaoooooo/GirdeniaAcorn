@@ -41,6 +41,7 @@ struct KThread {
     jmp_buf unwind;
     bool started, finished;
     volatile uint32_t waits;  // how often it went to sleep so far (first_run)
+    _Atomic bool asleep;      // it's waiting now, and nothing has woken it yet (pads.c wait_for, kernel_settle)
     volatile uint32_t wakes;  // how often it was woken (kernel.c wake: a short timed wait sees one while it yields)
     bool debut;               // it hasn't run yet: whoever lets it go on gives way to it once
     int base;                 // its priority apart from a stretch at the top one (core_take); 0: never at it
@@ -72,6 +73,9 @@ uint32_t kernel_new_handle(KObject *o);
 void kernel_signal(KObject *o);  // caller holds g_klock
 KEvent *kernel_create_event_pair(uint32_t *writable, uint32_t *readable);
 KThread *kernel_current_thread(void);
+// Waits until every other thread of the game is asleep - but skip, and the sound's, on core 1 - so that what they were
+// given to do is done (runtime/hle/steps.c). How long it took (ns); after 2 s it gives up: late is the one still busy.
+uint64_t kernel_settle(KThread *skip, KThread **late);
 void kernel_host(bool in);  // the current thread goes into the runtime's code, or back into the game's (core_gate)
 void kernel_waiting(void);  // the current thread does what would put it to sleep on the Switch (kernel.c first_run)
 uint64_t kernel_heap_size(void);  // bytes from HEAP_BASE set by SetHeapSize

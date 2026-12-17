@@ -129,6 +129,7 @@ OTHER = {
     '_ZN2nn2vi20GetDisplayVsyncEventEPNS_2os15SystemEventTypeEPNS0_7DisplayE': 'pp',
     '_ZN2nv16FinalizeGraphicsEv': '',
     '_ZN2nn4time23StandardUserSystemClock14GetCurrentTimeEPNS0_9PosixTimeE': 'p',
+    '_ZN2nn2os13GetSystemTickEv': 'p',  # (its Tick goes to memory)
     '_ZN2nn2pl22GetSharedFontLoadStateENS0_14SharedFontTypeE': 'i', '_ZN2nn2pl20GetSharedFontAddressENS0_14SharedFontTypeE': 'i',
     '_ZN2nn2pl17GetSharedFontSizeENS0_14SharedFontTypeE': 'i',
     '_ZN2nn3hid12GetNpadStateEPNS0_16NpadFullKeyStateERKj': 'pp', '_ZN2nn3hid12GetNpadStateEPNS0_16NpadJoyDualStateERKj': 'pp',
@@ -138,6 +139,7 @@ OTHER = {
     '_ZN2nn3hid13GetNpadStatesEPNS0_16NpadJoyLeftStateEiRKj': 'pip', '_ZN2nn3hid13GetNpadStatesEPNS0_17NpadHandheldStateEiRKj': 'pip',
     '_ZN2nn3hid13GetNpadStatesEPNS0_17NpadJoyRightStateEiRKj': 'pip',
     '_ZN2nn3hid27BindNpadStyleSetUpdateEventERKjPNS_2os15SystemEventTypeENS3_14EventClearModeE': 'ppi',
+    '_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoERKNS0_20ControllerSupportArgE': 'pp',
     '_ZN2nn3hid25InitializeVibrationDeviceERKNS0_21VibrationDeviceHandleE': 'p',
     '_ZN2nn3hid25GetVibrationDeviceHandlesEPNS0_21VibrationDeviceHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE': 'pipi',
     '_ZN2nn3hid22GetVibrationDeviceInfoEPNS0_19VibrationDeviceInfoERKNS0_21VibrationDeviceHandleE': 'pp',

@@ -31,6 +31,7 @@
 #include "../glyphs.h"
 #include "../hle.h"
 #include "../settings.h"
+#include "pads.h"
 #include "wiimote.h"
 
 enum { AL, FL, AH, FH };  // a vibration value: amplitude low, frequency low, amplitude high, frequency high
@@ -42,7 +43,11 @@ static bool g_log_values;
 
 void input_set_vibration(uint32_t handle, const float v[4]) {
     uint32_t npad = (handle >> 8) & 0xFF;
-    if (npad != 0 && npad != 0x20) return;  // (player 1 and the handheld one: the others have no controller here)
+    if (npad > 0 && npad < PADS_PLAYERS) {  // (players 2 to 4: pads.c)
+        pads_vibration((int)npad, (int)(handle & 1), isfinite(v[AL]) ? v[AL] : 0, isfinite(v[AH]) ? v[AH] : 0);
+        return;
+    }
+    if (npad != 0 && npad != 0x20) return;
     int p = npad != 0, d = handle & 1;
     float c[4];
     for (int i = 0; i < 4; i++) c[i] = isfinite(v[i]) ? v[i] : 0;

@@ -7409,6 +7409,15 @@ static void draw_(CmdRec *r, bool indexed) {
             float lo = g_pane_lo[1], hi = g_pane_hi[1], margin = vp_oy, sh;
             bool band = g_pane_ok && g_pane_lo[0] <= -0.99f && g_pane_hi[0] >= 0.99f;
             bool top = band && hi >= 0.99f && lo < 0.99f, bottom = band && lo <= -0.99f && hi > -0.99f;
+            // (the world map's dark frame, its four pieces just outside the 16:9 screen: the strips above and below go
+            // the whole margin, the ones beside it reach as far - in place, their dark rows showed as bands, 2026-12-17)
+            if (g_pane_ok && !band) {
+                float xl = g_pane_lo[0], xh = g_pane_hi[0];
+                bool strip = xl <= -0.9f && xh >= 0.9f, side = hi - lo >= 1.8f && ((xl > 0.9f && xl < 1 && xh > 1.001f) ||
+                                                                                    (xh < -0.9f && xh > -1 && xl < -1.001f));
+                top = hi > 1.001f && ((strip && lo > 0.8f && lo < 1) || side);
+                bottom = lo < -1.001f && ((strip && hi < -0.8f && hi > -1) || side);
+            }
             float vy = st.viewport[0][1] * vp_sy + vp_oy, vh = st.viewport[0][3] * vp_sy, ny = vy, nh = vh;
             if (top && bottom) ny = 0, nh = (float)ph;
             else if (top && hi - lo >= 1) {

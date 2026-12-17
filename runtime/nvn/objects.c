@@ -774,10 +774,21 @@ NVN(nvnSamplerBuilderGetMaxAnisotropy) { RETF(SB->max_aniso); }
 NVN(nvnSamplerBuilderGetReductionFilter) { RET(SB->reduction); }
 NVN(nvnSamplerBuilderGetLodSnap) { RETF(0); }
 
+// The descriptions only: the renderer's own pointer after them differs between equal samplers
+#define SAMPLER_DESC_BYTES offsetof(NvnSamplerDesc, backend)
+#define SAMPLER_OBJECT_BYTES 0x60  // NVNsampler
+_Static_assert(8 + SAMPLER_DESC_BYTES <= SAMPLER_OBJECT_BYTES, "the description fits in NVNsampler");
 NVN(nvnSamplerInitialize) {
     NvnSamplerDesc *d = calloc(1, sizeof *d);  // (zeroed: nvnSamplerCompare compares the description byte for byte)
     sampler_desc((const SamplerBuilder *)AP(1), d);
     SET_HOST(A(0), d);
+    // Its description in the object too, as the driver's: agl (New Super Mario Bros. U Deluxe) finds an equal sampler to
+    // share its pool entry with by a checksum of the object's bytes from 8 on. Left alone they were the same for every
+    // sampler, so none was shared: the pool's 3840 entries ran out after a few area loads, and the samplers after that
+    // got the reserved entry 0 - no filtering, and shadow maps read without a comparison: "in shadow" everywhere on AMD
+    // and Apple GPUs (the world map's brown paths), "lit" on NVIDIA.
+    memset((uint8_t *)AP(0) + 8, 0, SAMPLER_OBJECT_BYTES - 8);
+    memcpy((uint8_t *)AP(0) + 8, d, SAMPLER_DESC_BYTES);
     RET(1);
 }
 // (32-bit games keep copies: New Super Mario Bros. U Deluxe copies sampler objects by value and compares a copy after the
@@ -799,8 +810,6 @@ NVN(nvnSamplerGetBorderColori) { memcpy(AP(1), SMP->border, 16); }
 NVN(nvnSamplerGetBorderColorui) { memcpy(AP(1), SMP->border, 16); }
 NVN(nvnSamplerGetMaxAnisotropy) { RETF(SMP->max_aniso); }
 NVN(nvnSamplerGetReductionFilter) { RET(SMP->reduction); }
-// The descriptions only: the renderer's own pointer after them differs between equal samplers
-#define SAMPLER_DESC_BYTES offsetof(NvnSamplerDesc, backend)
 NVN(nvnSamplerCompare) {
     const NvnSamplerDesc *a = HOST(NvnSamplerDesc, A(0)), *b = HOST(NvnSamplerDesc, A(1));
     RET(a == b || (a && b && memcmp(a, b, SAMPLER_DESC_BYTES) == 0));

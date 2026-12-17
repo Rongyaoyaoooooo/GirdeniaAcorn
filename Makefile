@@ -350,6 +350,7 @@ APP_MIN  := 15.0
 APP_B    := build/mac15
 deps:
 	MACOS_MIN=$(APP_MIN) tools/build_deps_macos.sh
+	MACOS_MIN=$(APP_MIN) bash tools/build_netdeps.sh macos
 app:
 	@[ -f build/deps/lib/libSDL3.0.dylib ] || { echo "make deps first"; exit 1; }
 	$(MAKE) B=$(APP_B) MACOS_MIN=$(APP_MIN) DEPS=$(CURDIR)/build/deps $(APP_B)/reluxe

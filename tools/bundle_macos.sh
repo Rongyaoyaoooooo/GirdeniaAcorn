@@ -46,6 +46,7 @@ cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$C/Resources/Baloo2-SemiBold.tt
 cp third_party/fonts/Baloo2/OFL.txt "$C/Resources/Baloo2-OFL.txt"
 cp third_party/fonts/Inter/Inter-Regular.ttf third_party/fonts/Inter/Inter-SemiBold.ttf third_party/fonts/Inter/Inter-Bold.ttf "$C/Resources/"  # (start screen; OFL)
 cp third_party/fonts/Inter/OFL.txt "$C/Resources/Inter-OFL.txt"
+if [ -d "$DEPS/licenses/netplay" ]; then mkdir -p "$C/Resources/licenses" && cp "$DEPS"/licenses/netplay/* "$C/Resources/licenses/"; fi  # (online co-op's libraries)
 cp README.md LICENSE "$C/Resources/"  # (licenses and source links of the bundled components: README "License")
 if otool -L "$EXE" | grep -q libvulkan; then  # (the Vulkan renderer; MAC_RENDERER=metal builds have none of this)
     MVK=$DEPS/lib/libMoltenVK.dylib

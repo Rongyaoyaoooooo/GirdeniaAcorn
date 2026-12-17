@@ -1,7 +1,7 @@
 # Reluxe on macOS (Apple Silicon)
 
-Status: not built for Reluxe yet (these are the steps of the port it started from)
-on a Mac. The renderer and the Mac support come from PrimeRecomp, which plays on Apple Silicon. Intel Macs aren't
+Status: built and played on an M3 Max with macOS 27 (2026-12-17): 60 fps, and online co-op with a Windows PC stayed
+in step. No release has a Mac file yet. The renderer and the Mac support come from PrimeRecomp, which plays on Apple Silicon. Intel Macs aren't
 supported: the game code is built for Apple Silicon.
 
 What MoltenVK needed (runtime/nvn/vulkan, from PrimeRecomp):
@@ -9,11 +9,14 @@ What MoltenVK needed (runtime/nvn/vulkan, from PrimeRecomp):
   vertex and shades the face); on the Mac the vertex shader runs it instead (exec.c gs_emul_sources), which is exact
   for what the map draws. Geometry shaders that branch or cull (one depth-only pass so far) are still left out, as
   before (`[shader] GS ... drawn without it` in the log).
-- Metal refuses pipelines that blend from a colour the fragment shader doesn't write: blending is off for targets a
-  shader doesn't write, and dual-source blending takes the shader's second colour from its RT1 output (the gunship's
+- Metal refuses pipelines that blend from a color the fragment shader doesn't write: blending is off for targets a
+  shader doesn't write, and dual-source blending takes the shader's second color from its RT1 output (the gunship's
   glass), which every renderer gets now.
 - The translated shaders' NaN-aware `fmin` / `fmax` / `clz` helpers are named `fminnm` / `fmaxnm` / `clz32`: Metal
   has functions of the old names, and the calls were ambiguous.
+
+The game's memory is claimed at a fixed address, 4 GB of it on a Mac: macOS 27 sometimes puts its own memory in the
+21 GB above that the other systems also claim, and about one launch in five was refused.
 
 Known: the first time a new shader is drawn MoltenVK compiles it for Metal, which can show as a brief hitch or a
 momentarily black object; later runs use the caches (`cache/` in the data folder, saved when the app quits).

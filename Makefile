@@ -382,6 +382,9 @@ dist:
 	    runtime/cpu32.h "$(DIST)/gamelib-src/"
 	cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$(DIST)/"  # (start screen font, OFL)
 	cp third_party/fonts/Baloo2/OFL.txt "$(DIST)/Baloo2-OFL.txt"
+	cp third_party/fonts/Inter/Inter-Regular.ttf third_party/fonts/Inter/Inter-SemiBold.ttf third_party/fonts/Inter/Inter-Bold.ttf "$(DIST)/"  # (start screen, OFL)
+	cp third_party/fonts/Inter/OFL.txt "$(DIST)/Inter-OFL.txt"
+	cp docs/icon/icon_1024.png "$(DIST)/icon.png"  # (the start screen's picture)
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
 	cp build/ffx/amd_fidelityfx_loader_vk.dll build/ffx/amd_fidelityfx_upscaler_vk.dll build/ffx/AMD-FSR-LICENSE.md "$(DIST)/"  # (FSR 3 / 4)

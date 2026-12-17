@@ -41,6 +41,8 @@ llvm-strip --strip-debug "$APPDIR/usr/bin/reluxe"  # (symbols stay: crash backtr
 cp docs/icon/icon_1024.png "$APPDIR/usr/bin/icon.png"
 cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start screen font, OFL)
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
+cp third_party/fonts/Inter/Inter-Regular.ttf third_party/fonts/Inter/Inter-SemiBold.ttf third_party/fonts/Inter/Inter-Bold.ttf "$APPDIR/usr/bin/"  # (start screen, OFL)
+cp third_party/fonts/Inter/OFL.txt "$APPDIR/usr/bin/Inter-OFL.txt"
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
 [ -d "$L/helper/reluxegen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/reluxegen" build/zig "$APPDIR/usr/bin/"

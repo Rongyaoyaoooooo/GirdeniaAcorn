@@ -11,7 +11,6 @@
 #include <vector>
 
 #include "../title.h"
-#include "reluxe_ui.h"
 #include "imgui.h"
 #include "option_rows.h"
 #include "theme.h"
@@ -352,6 +351,7 @@ void menu_apply_window_requests(void *win) {
 static bool g_inited;
 static ImGuiContext *g_ctx;  // ours: the start screen (back to it after a reboot) has its own context
 static ImFont *g_font, *g_font_big;
+static clean::Fonts g_inter;  // (Inter in this context's atlas: the menu's words, clean_ui.h)
 static ImFont *g_menu_font, *g_menu_font_big;  // the menu window (Baloo 2); everything else keeps g_font
 static int g_tab, g_tab_request = -2;  // (-2: no request; -1 is the Prelaunch tab)
 static int g_focus_tab = -99;  // put the nav cursor on this tab next frame (-100: the selected one; -99: none)
@@ -430,6 +430,7 @@ static void init(void) {
     if (!g_font) g_font = io.Fonts->AddFontDefault();
     if (!g_font_big) g_font_big = g_font;
     if (!g_menu_font || !g_menu_font_big) g_menu_font = g_font, g_menu_font_big = g_font_big;
+    g_inter = clean::load_fonts(io.Fonts);  // (Reluxe's menu in the start screen's look: menu_render)
     style_init();
     vk_imgui_backend_init();
     g_inited = true;
@@ -2619,52 +2620,6 @@ void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, v
     g_font = f0, g_font_big = f1;
 }
 
-// The settings window's look and header, here and on the start screen (launcher.mm), as the game's pause screens: a
-// dark panel with a dot grid, cut corners, a glowing orange frame and a fainter one inside it; the title in the middle
-// between two lines (as their "Inventory"), and a close X in the corner. Drawn into the current window (its background
-// left clear); true when the X was clicked.
-bool menu_window_header(float scale, ImFont *title_font, const char *title) {
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    {
-        ImVec2 a = ImGui::GetWindowPos(), b(a.x + ImGui::GetWindowWidth(), a.y + ImGui::GetWindowHeight());
-        float cut = 34 * scale, in = 9 * scale;
-        theme::chamfer_fill(dl, a, b, cut, theme::u32(theme::mp_bg));
-        theme::dot_grid(dl, ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), 26 * scale, theme::u32(theme::mp_line, 0.07f));
-        theme::chamfer_glow(dl, a, b, cut, theme::mp_line, 2.5f * scale, scale, 1.4f);
-        theme::chamfer_line(dl, ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), cut - in * 0.4f,
-                            theme::u32(theme::mp_line, 0.35f), 1.2f * scale);
-    }
-    ImGui::PushFont(title_font);
-    {
-        float tw = ImGui::CalcTextSize(title).x, ww = ImGui::GetWindowWidth();
-        ImGui::SetCursorPosX((ww - tw) * 0.5f);
-        ImVec2 tp = ImGui::GetCursorScreenPos();
-        ImGui::Dummy(ImGui::CalcTextSize(title));
-        reluxe::glass_text(dl, ImGui::GetFont(), ImGui::GetFontSize(), tp, title, 0.8f);  // (as the start screen's words)
-        ImVec2 ta = ImGui::GetItemRectMin(), tb = ImGui::GetItemRectMax();
-        float y = (ta.y + tb.y) * 0.5f, gap = 26 * scale, wx = ImGui::GetWindowPos().x, edge = 96 * scale;
-        ImU32 lc = theme::u32(theme::mp_line, 0.8f);
-        dl->AddLine(ImVec2(wx + edge, y), ImVec2(ta.x - gap, y), lc, 2 * scale);  // (with a bracket at the title)
-        dl->AddLine(ImVec2(ta.x - gap, y - 9 * scale), ImVec2(ta.x - gap, y + 9 * scale), lc, 2 * scale);
-        dl->AddLine(ImVec2(tb.x + gap, y), ImVec2(wx + ww - edge, y), lc, 2 * scale);
-        dl->AddLine(ImVec2(tb.x + gap, y - 9 * scale), ImVec2(tb.x + gap, y + 9 * scale), lc, 2 * scale);
-    }
-    ImGui::PopFont();
-    float bx = 44 * scale;
-    ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - bx);
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    bool close = ImGui::InvisibleButton("##close", ImVec2(bx, bx), ImGuiButtonFlags_EnableNav);
-    ImGui::PopStyleColor();
-    bool hot = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-    ImU32 col = hot ? theme::u32(theme::mp_bright) : theme::u32(theme::mp_line);
-    float m = bx * 0.3f, t = (hot ? 3.0f : 2.4f) * scale * 1.5f;
-    if (hot) theme::chamfer_fill(dl, p, ImVec2(p.x + bx, p.y + bx), bx * 0.25f, theme::u32(theme::mp_fill_hot));
-    dl->AddLine(ImVec2(p.x + m, p.y + m), ImVec2(p.x + bx - m, p.y + bx - m), col, t);
-    dl->AddLine(ImVec2(p.x + bx - m, p.y + m), ImVec2(p.x + m, p.y + bx - m), col, t);
-    return close;
-}
-
 // Over Toad's card on the character select: a button that picks the other Toad (the game's own way - L held while
 // Toad is chosen: runtime/hle/game.c) - Blue Toad over Yellow Toad's card, Yellow Toad over Blue Toad's - in the
 // cards' colors: white with the other Toad's color as its rim, the button that does it on the left (Y on a
@@ -2770,31 +2725,57 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (toad_card) toad_swap_button(io, scale, toad_card);
 
     if (open) {
-        // dim the game behind the menu
-        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), io.DisplaySize, IM_COL32(0, 0, 0, 110));
-        float w = fminf(io.DisplaySize.x * 0.9f, 1500 * scale), h = io.DisplaySize.y - 2 * 18 * scale;  // (all the height: a slim margin)
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(w, h), ImGuiCond_Always);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0));  // (drawn below: the panel has cut corners)
-        ImGui::Begin("##menu", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
-        ImGui::PopStyleColor();
-        ImFont *keep_big = g_font_big;  // (the window in the menu's font; header() uses g_font_big)
-        g_font_big = g_menu_font_big;
-        ImGui::PushFont(g_menu_font);
-        // (B / Esc close it too. "Title screen" - rt_request_reboot(RT_REBOOT_TITLE) - is to find a new home; user
-        // 2026-10-11.)
-        if (menu_window_header(scale, g_font_big, "SETTINGS")) set_open(false);
-
+        // Reluxe's menu (user 2026-12-16: as the start screen's Settings): the whole screen in the start screen's look
+        // (clean_ui.h) - Reluxe / Settings and a close button along the top, the tabs as pills under it (L / R), each
+        // page's settings as big tiles across the screen with the selected one's explanation under them (option_rows.h
+        // opt_set_clean), the game faintly through it. B / Esc closes it (not while a value is being changed).
+        clean::use(g_inter);
+        ImVec2 ds = io.DisplaySize;
+        float s = fminf(ds.y / 720.0f, ds.x / 1100.0f);  // (the start screen's scale: launcher.mm layout_scale)
+        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, clean::u32(clean::bg, 0.96f));
+        ImGuiStyle saved = ImGui::GetStyle();
+        clean::apply(ImGui::GetStyle(), s);
+        float keep_scale = io.FontGlobalScale;
+        io.FontGlobalScale = s * 17.0f / 48.0f;  // (Inter, built at 48 px: its words at 17 px a 720 p screen)
+        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ds, ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::Begin("##menu", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                         ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
+        ImGui::PopStyleVar();
+        ImGui::PushFont(clean::font(clean::f_regular));
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        {   // along the top: Reluxe / Settings, the close button on the right
+            float fs = 17 * s, y = 21 * s + 15 * s;
+            ImVec2 nz = clean::measure(clean::f_bold, fs, "Reluxe");
+            clean::draw_text(dl, clean::f_bold, fs, ImVec2(28 * s, y - nz.y * 0.5f), clean::u32(clean::text), "Reluxe");
+            clean::draw_text(dl, clean::f_regular, fs, ImVec2(28 * s + nz.x + 12 * s, y - nz.y * 0.5f), clean::u32(clean::text_faint),
+                             "/   Settings");
+        }
+        float bz = 36 * s;
+        bool close = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, "Back to the game");
+        float W = fminf(ds.x - 56 * s, 1500 * s), y0 = 70 * s;
+        ImGui::SetCursorScreenPos(ImVec2((ds.x - W) * 0.5f, y0));
+        ImGui::BeginChild("##settings", ImVec2(W, ds.y - y0 - 10 * s), ImGuiChildFlags_None,
+                          ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
         bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the
-        tabs_body(scale, true, NULL);                                                                          //  pages run)
-        // B with nothing focused-deeper closes the menu (not the Esc / B that ends typing: typing is from the frame
-        // before, so it's still true the frame a field lets go)
-        if (!any_popup && !typing && !ui_text_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        opt_set_clean(true);                                                                               //  pages run)
+        tabs_body((float)(th / 1080.0), true, NULL);
+        opt_set_clean(false);
+        // B with nothing deeper to end closes the menu (not the Esc / B that ends typing or a value's change, nor one
+        // being bound: typing is from the frame before, so it's still true the frame a field lets go)
+        int cap_dev;
+        bind_capture_active(&cap_dev, NULL, NULL);
+        if (!any_popup && !typing && !ui_text_busy() && !opt_busy() && cap_dev < 0 &&
+            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
             (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-            set_open(false);
+            close = true;
+        ImGui::EndChild();
         ImGui::PopFont();
-        g_font_big = keep_big;
         ImGui::End();
+        io.FontGlobalScale = keep_scale;
+        ImGui::GetStyle() = saved;
+        if (close) set_open(false);
         osk_draw(g_font_big, scale);  // (a text field activated with the controller)
     }
 

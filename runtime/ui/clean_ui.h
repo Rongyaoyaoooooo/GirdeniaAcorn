@@ -1,7 +1,7 @@
 // The start screen's look (runtime/ui/launcher.mm, 2026-12-16): plain and quiet, as the Longshot and Wondershot
 // builders are - a dark window, flat cards with a hairline edge, white headings, gray explanations, one red button for
-// what to do next. Inter (OFL, shipped: third_party/fonts/Inter) for the words; the icons are drawn here. The in-game
-// menu (menu.mm, theme.h) keeps the game's own look.
+// what to do next. Inter (OFL, shipped: third_party/fonts/Inter) for the words; the icons are drawn here. Reluxe's
+// in-game menu (menu.mm menu_render) is in it too; the game's own overlays (FPS, the Toad helper) keep theme.h's.
 #pragma once
 #include <math.h>
 #include <string.h>
@@ -10,6 +10,7 @@
 
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "../paths.h"
 
 namespace clean {
 static const ImVec4 bg(0.063f, 0.071f, 0.086f, 1);            // the window
@@ -34,8 +35,24 @@ inline ImVec4 mix(const ImVec4 &a, const ImVec4 &b, float t) {
     return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
 }
 
-// Inter at three weights (launcher.mm loads them; NULL: ImGui's own)
-static ImFont *f_regular, *f_semibold, *f_bold;
+// Inter at three weights in the ImGui context drawing now (NULL: ImGui's own): the start screen's and the in-game
+// menu's contexts each have their own font atlas, so each loads them (load_fonts) and sets these before it draws (use)
+inline ImFont *f_regular = nullptr, *f_semibold = nullptr, *f_bold = nullptr;
+struct Fonts { ImFont *regular, *semibold, *bold; };
+inline void use(const Fonts &f) { f_regular = f.regular, f_semibold = f.semibold, f_bold = f.bold; }
+// Inter into this context's atlas, built large and drawn smaller (a 4K window's too): Regular and SemiBold at 48 px,
+// Bold at 96 for headings
+inline Fonts load_fonts(ImFontAtlas *atlas) {
+    static const ImWchar ranges[] = {0x20, 0xFF, 0x2013, 0x2014, 0x2018, 0x201D, 0x2022, 0x2022, 0x2026, 0x2026,
+                                     0x2039, 0x203A, 0x2192, 0x2192, 0x2713, 0x2713, 0};
+    auto one = [&](const char *file, float px) -> ImFont * {
+        char path[1024];
+        std::string dev = std::string("third_party/fonts/Inter/") + file;
+        if (!rt_resource(file, dev.c_str(), path, sizeof path)) return NULL;
+        return atlas->AddFontFromFileTTF(path, px, NULL, ranges);
+    };
+    return Fonts{one("Inter-Regular.ttf", 48), one("Inter-SemiBold.ttf", 48), one("Inter-Bold.ttf", 96)};
+}
 inline ImFont *font(ImFont *f) { return f ? f : ImGui::GetFont(); }
 inline ImVec2 measure(ImFont *f, float size, const char *t, float wrap = 0) {
     return font(f)->CalcTextSizeA(size, FLT_MAX, wrap, t);
@@ -336,6 +353,17 @@ inline void apply(ImGuiStyle &st, float s) {
     c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.35f);
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.62f);
     c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = bg;
+    // (the rest the in-game menu's own style - theme.h, light - would leave: menu.mm draws its menu in this look too)
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_ScrollbarGrab] = border;
+    c[ImGuiCol_ScrollbarGrabHovered] = text_faint;
+    c[ImGuiCol_ScrollbarGrabActive] = text_dim;
+    c[ImGuiCol_TableHeaderBg] = surface;
+    c[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
+    c[ImGuiCol_TableRowBgAlt] = ImVec4(1, 1, 1, 0.03f);
+    c[ImGuiCol_TableBorderStrong] = c[ImGuiCol_TableBorderLight] = border;
+    c[ImGuiCol_SeparatorHovered] = c[ImGuiCol_SeparatorActive] = text_faint;
+    c[ImGuiCol_PlotHistogram] = accent;
     for (ImGuiCol t : {ImGuiCol_Tab, ImGuiCol_TabHovered, ImGuiCol_TabSelected, ImGuiCol_TabSelectedOverline, ImGuiCol_TabDimmed,
                        ImGuiCol_TabDimmedSelected, ImGuiCol_TabDimmedSelectedOverline})
         c[t] = ImVec4(0, 0, 0, 0);  // (tabs: drawn as pills - menu.mm; ImGui's own line under them too)

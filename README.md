@@ -54,8 +54,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   computer
 - Fast-forward (the right stick pressed in, or the key left of 1), with its speed in the Gameplay tab
 - Shaders built ahead of time, so nothing hitches the first time it's drawn
-- A clean start screen: the game starts only from **Play** (or straight away with `--play`); Settings (every setting as
-  a big tile across the screen), setup and the game files from there
+- A clean start screen: the game starts only from **Play** (or straight away with `--play`); Settings, setup and the game
+  files from there. Settings (there and in the F1 menu) fill the screen, every setting a big tile
 - Report a bug from inside Reluxe (F1 menu: Report a bug): your answers and the log go to
   [Issues](https://github.com/gminustwo/reluxe/issues) under your own GitHub account
 - Portable: everything it writes stays in its own folder
@@ -111,7 +111,7 @@ Steam: Properties -> Launch Options): it builds the shaders and goes straight in
 set up, it opens the start screen as usual.
 
 **Reluxe's own menu** (graphics, controls, audio, cheats, quitting): **F1**, or on a controller both sticks pressed
-in, or Back + Start. Fullscreen: F11 or Alt+Enter. Screenshot: F12, or a controller's Capture / Share button; they go
+in, or Back + Start. On a controller, A on a setting's tile changes it with left / right; A or B again when done. Fullscreen: F11 or Alt+Enter. Screenshot: F12, or a controller's Capture / Share button; they go
 in the `screenshots` folder next to the program.
 
 ## Reporting a problem

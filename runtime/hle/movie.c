@@ -1132,7 +1132,8 @@ void movie_skip_frame(uint64_t buttons) {
         extern uint64_t renderer_present_count(void);
         if (at >= 0 && renderer_present_count() == (uint64_t)at) pressed |= 1ull << 10;
     }
-    if (!g_settings.skip_movies || !pressed) return;
+    extern bool online_playing(void);
+    if (!(online_playing() || g_settings.skip_movies) || !pressed) return;
     bool playing = false;
     uint64_t now = plat_now_ns();
     pthread_mutex_lock(&g_movie_lock);

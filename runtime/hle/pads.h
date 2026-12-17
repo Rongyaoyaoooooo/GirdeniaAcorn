@@ -5,6 +5,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "online.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -26,6 +28,7 @@ void pads_script_frame(uint64_t frame);   // (test) LARECOMP_INPUT2 / 3 / 4
 bool pads_connected(int player);          // player 1..3 (0 is player 1: always)
 int pads_count(void);                     // how many players have a controller, player 1 included
 void pads_state(int player, uint8_t *npad_state);  // its NpadFullKeyState
+void pads_online(const OnlinePad all[PADS_PLAYERS]);  // a session's step: everyone's buttons (online.c)
 void pads_vibration(int player, int side, float low, float high);
 
 // ---- the menus'

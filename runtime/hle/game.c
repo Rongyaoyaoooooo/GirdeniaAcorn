@@ -13,6 +13,7 @@
 #include "../kernel.h"
 #include "../platform.h"
 #include "../settings.h"
+#include "online.h"
 #include "../title.h"
 #include "atmocheats.h"
 
@@ -88,7 +89,7 @@ _Atomic int g_game_turbo;  // fast-forward's speed now: 0 off, else times the ga
 static void game_ff_frame(void) {
     extern bool input_ff_held(void);  // runtime/hle/input.c: the binding held (not while the overlay menu is up)
     extern bool menu_input_captured(void);
-    bool held = !g_start_screen && input_ff_held();
+    bool held = !g_start_screen && input_ff_held() && !online_playing();  // (online: everyone's game goes at the same speed)
     static bool was_held, toggled;
     if (!g_settings.ff_toggle) toggled = false;
     else if (held && !was_held) toggled = !toggled;
@@ -142,7 +143,13 @@ static void map_view_return(void) {
     static int said;
     if (!said++) LOG("[input] Map View: B goes back to the map (the hidden Return button counted as shown)\n");
 }
+void game_online_step(void) {  // (runtime/hle/input.c: a session's step)
+    extern void cheats_frame(void);
+    cheats_frame();
+    map_view_return();
+}
 static void projections_frame(void);
+_Atomic int64_t g_pace_nudge_ns;  // (online.c: this copy is ahead of the others - its next frame a little later)
 KThread *_Atomic g_present_thread;  // the game's thread that presents its frames (pads.c)
 void game_pace_present(int interval) {
     static int once;
@@ -154,11 +161,13 @@ void game_pace_present(int interval) {
         KThread *t = kernel_current_thread();
         LOG("[pace] frames presented by thread %x\n", t ? t->handle : 0);
     }
-    atmo_cheats_frame();
     extern void cheats_frame(void);  // runtime/hle/cheats.c: the Cheats tab's, on the game's data
-    cheats_frame();
     projections_frame();
-    if (g_guest.a32) map_view_return();
+    if (!online_playing()) {  // (online: at the step, the same one in every copy - game_online_step -, and no cheat files)
+        atmo_cheats_frame();
+        cheats_frame();
+        if (g_guest.a32) map_view_return();
+    }
     {   // (test) LARECOMP_MEMSCAN: runtime/hle/memscan.c
         extern void memscan_frame(uint64_t);
         extern uint64_t renderer_present_count(void);
@@ -174,7 +183,7 @@ void game_pace_present(int interval) {
     // (idle, not work: the frame pacing's busy time - runtime/nvn/vulkan/exec.c vk_pace_frame - leaves it out)
     extern __thread uint64_t g_blocked_ns;
     g_blocked_ns += plat_now_ns() - now;
-    next += period;
+    next += period + (uint64_t)atomic_exchange(&g_pace_nudge_ns, 0);
     g_ticks_total++;
     g_sim_ns += vsyncs;
 }
@@ -215,10 +224,13 @@ bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they 
 // tiles and enemies past the 16:9 view are drawn and woken), and the HUD's groups go out to the window's sides
 // (rt_ui2d_pane_calc32). (Before, a set() hook - main 0xb0c42c, 2026-12-14 - changed nothing: the game takes its
 // aspect from elsewhere, and the 16:9 picture was stretched across the window.)
-// LARECOMP_NO_WIDE=1: 16:9 always.
+// LARECOMP_NO_WIDE=1: 16:9 always. Online: no wider than 16:9 - the enemies a wide window wakes early would make it
+// another game than the others' (a taller one only trims the picture's sides).
+_Atomic bool g_window_wide;  // (runtime/nvn/vulkan/device.c: the window is wider than 16:9)
 bool widescreen_allowed(void) {
     static int off = -1;
     if (off < 0) off = getenv("LARECOMP_NO_WIDE") != NULL;
+    if (g_window_wide && online_playing()) return false;
     return g_settings.aspect == ASPECT_UNLOCKED && !off;
 }
 #define PROJ_DEVICE_FN 0xb0c034u
@@ -426,27 +438,31 @@ static void spin_switch_title_left(void) {
     g_spin_stage = 2;
     LOG("[input] the game left the title without L + R: the mid-air spin on the jump buttons stays on\n");
 }
+static int g_spin_after, g_spin_steps;  // (steps: since the title's course loaded; once per step, as player 1's
+                                        // controller is read)
+RT_ON_RESET(spin_switch_reset) {  // (a new game: from its title again)
+    g_spin_stage = g_spin_after = g_spin_steps = 0, g_spin_early = false, g_title_ns = 0;
+}
 static uint64_t spin_switch(uint64_t b) {
-    static int after, steps;  // (steps: since the title's course loaded; once per step, as player 1's controller is read)
     int stage = g_spin_stage;
-    if (g_title_ns && steps < 360) steps++;
+    if (g_title_ns && g_spin_steps < 360) g_spin_steps++;
     if (stage == 2) return b;
-    if (stage == 0 && g_settings.spin_midair) { g_spin_stage = 2; return b; }  // (the game's own spin, as it starts)
+    if (stage == 0 && ONLINE_RULE(spin_midair, g_settings.spin_midair)) { g_spin_stage = 2; return b; }  // (the game's own spin, as it starts)
     b |= BTN_BIT(GB_LSTICK);
     uint64_t lr = BTN_BIT(GB_L) | BTN_BIT(GB_R);
     if (stage == 0 && ((b & lr) == lr || g_spin_early)) {
-        if (steps < 360) {  // (not yet: kept for then)
+        if (g_spin_steps < 360) {  // (not yet: kept for then)
             if ((b & lr) == lr && !g_spin_early) LOG("[input] L + R on the title: let through in a moment\n");
             g_spin_early = (b & lr) == lr || g_spin_early;
             return b & ~lr;
         }
         g_spin_early = false;
-        g_spin_stage = stage = 1, after = 20;
+        g_spin_stage = stage = 1, g_spin_after = 20;
         LOG("[input] the mid-air spin on the jump buttons turned off (the left stick's button held through the title)\n");
     }
     if (stage == 1) {
         b |= lr;  // (pressed long enough to count, even if let go at once)
-        if (--after <= 0) g_spin_stage = 2;
+        if (--g_spin_after <= 0) g_spin_stage = 2;
     }
     return b;
 }
@@ -510,7 +526,7 @@ static int bt_frames;
 // Toad's card in the middle of the character select: 1 Yellow Toad's (the button picks Blue Toad), 2 Blue Toad's (it
 // picks Yellow Toad), 0 neither
 static int toad_card(void) {
-    if (!g_guest.a32) return 0;
+    if (!g_guest.a32 || online_playing()) return 0;  // (it goes by what's been drawn: not the same step in every copy)
     int c = char_select_choice();
     return c == 2 && watch_shown(1) ? 1 : c == 3 && watch_shown(2) ? 2 : 0;
 }
@@ -586,8 +602,9 @@ void rt_scene_switch32(Cpu *c) {
         place_set("the world map");
         return;
     }
-    if (!g_settings.retry_on_death || !story || lives < 1) {
-        LOG("[state] a life lost: back to the map%s\n", !g_settings.retry_on_death || !story ? "" : " (the last life)");
+    bool retry = ONLINE_RULE(retry_on_death, g_settings.retry_on_death);
+    if (!retry || !story || lives < 1) {
+        LOG("[state] a life lost: back to the map%s\n", !retry || !story ? "" : " (the last life)");
         place_set("the world map");
         return;
     }
@@ -649,7 +666,7 @@ static uint64_t course_watch(Cpu *c, uint64_t b) {
         if (test_save < 0) test_save = getenv("LARECOMP_TEST_SAVE_ON_END") != NULL;
         cw.pending = test_save && cw.story ? CW_SAVE
                    : !cw.story || cw.died ? CW_NONE
-                   : g_settings.save_every_course ? CW_SAVE : CW_NONE;
+                   : ONLINE_RULE(save_every_course, g_settings.save_every_course) ? CW_SAVE : CW_NONE;
         if (cw.story)
             LOG("[state] the course ended: %s%s\n", cw.died ? "a life lost" : "cleared or left",
                 cw.pending == CW_SAVE ? " - saving once the map is up" : "");

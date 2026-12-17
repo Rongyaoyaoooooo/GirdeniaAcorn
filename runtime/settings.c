@@ -1,5 +1,6 @@
 #include "title.h"
 #include "settings.h"
+#include "hle/online.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -146,6 +147,9 @@ static const char *host_language(void) {
 }
 
 const char *settings_language(void) {
+    if (online_playing())  // (a session: the host's, if it's one the game knows)
+        for (int k = LANG_AUTO + 1; k < N_LANGUAGES; k++)
+            if (!strcmp(online_rules()->language, g_language_codes[k])) return g_language_codes[k];
     int i = g_settings.language;
     return i > LANG_AUTO && i < N_LANGUAGES ? g_language_codes[i] : host_language();
 }
@@ -240,6 +244,9 @@ void settings_load(void) {
         else if (!strcmp(key, "hd_rumble")) g_settings.hd_rumble = atoi(val) != 0;
         else if (!strcmp(key, "coop_controllers")) g_settings.coop_controllers = atoi(val) != 0;
         else if (!strcmp(key, "keyboard_player")) g_settings.keyboard_player = atoi(val) == 2 ? 1 : 0;
+        else if (!strcmp(key, "online_name")) snprintf(g_settings.online_name, sizeof g_settings.online_name, "%s", val);
+        else if (!strcmp(key, "online_connection")) g_settings.online_mode = !strcmp(val, "direct") ? 1 : 0;
+        else if (!strcmp(key, "online_delay")) g_settings.online_delay = atoi(val) < 0 ? 0 : atoi(val) > 10 ? 10 : atoi(val);
         else if (!strcmp(key, "deadzone_left")) g_settings.deadzone[0] = (float)atof(val);
         else if (!strcmp(key, "deadzone_right")) g_settings.deadzone[1] = (float)atof(val);
         else if (!strcmp(key, "left_stick_straight"))
@@ -463,6 +470,8 @@ static void write_settings(void *o) {
     put(o, "rumble = %d\nrumble_strength = %.2f\nhd_rumble = %d\n", g_settings.rumble, g_settings.rumble_strength,
             g_settings.hd_rumble);
     put(o, "coop_controllers = %d\nkeyboard_player = %d\n", g_settings.coop_controllers, g_settings.keyboard_player + 1);
+    if (g_settings.online_name[0]) put(o, "online_name = %s\n", g_settings.online_name);
+    put(o, "online_connection = %s\nonline_delay = %d\n", g_settings.online_mode ? "direct" : "relay", g_settings.online_delay);
     put(o, "deadzone_left = %.2f\ndeadzone_right = %.2f\n", g_settings.deadzone[0], g_settings.deadzone[1]);
     put(o, "left_stick_straight = %d\n", g_settings.straight_deg);
     put(o, "movie_audio = %d\n", g_settings.movie_audio);

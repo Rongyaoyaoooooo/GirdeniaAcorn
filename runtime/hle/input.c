@@ -1121,7 +1121,8 @@ static void fill_state(Cpu *c) {
     uint64_t wm_b = wiimote_buttons(&wm_lx, &wm_ly, &wm_rx, &wm_ry);
     if (wm_b) glyphs_note_device(GLYPH_DEV_WII), pad_used();
     glyphs_frame();  // (the button icons: what they should show now)
-    bool kb = !menu && g_settings.keyboard_player == 0;  // (else the keyboard is player 2: pads.c)
+    bool online = id == 0 && online_playing();
+    bool kb = !menu && (g_settings.keyboard_player == 0 || online);  // (else the keyboard is player 2: pads.c)
     uint64_t b = menu ? script_buttons : (kb ? key_buttons : 0) | pad_buttons | wm_b | script_buttons;
     if (!menu && sampling >= menu_a_from && sampling < menu_a_to) b |= 1ull << BTN_A;  // (a click on a menu item)
     if (!menu && sampling >= menu_b_from && sampling < menu_b_to) b |= 1ull << BTN_B;  // (Left Alt let go: back)
@@ -1152,6 +1153,15 @@ static void fill_state(Cpu *c) {
     static long stick_log = -2;  // (debug) LARECOMP_LOG_STICKS=<n>: the sticks the game gets, every n-th read
     if (stick_log == -2) stick_log = getenv("LARECOMP_LOG_STICKS") ? atol(getenv("LARECOMP_LOG_STICKS")) : 0;
     if (stick_log > 0 && sampling % stick_log == 0) LOG("[input] sticks %d %d  %d %d\n", lx, ly, rx, ry);
+    if (online) {  // (online.c: these are this player's, whichever that is; the game gets everyone's for this step)
+        OnlinePad mine = {(uint32_t)(b & 0xffff), {(int16_t)lx, (int16_t)ly, (int16_t)rx, (int16_t)ry}}, all[ONLINE_PLAYERS];
+        online_step(&mine, all);
+        pads_online(all);
+        b = all[0].buttons, lx = all[0].st[0], ly = all[0].st[1], rx = all[0].st[2], ry = all[0].st[3];
+        menu = false;  // (this player's menu being open is theirs alone)
+        extern void game_online_step(void);  // runtime/hle/game.c
+        game_online_step();
+    }
     // stick directions also appear as buttons (bits 16-23)
     if (lx < -16000) b |= 1ull << 16;
     if (ly > 16000) b |= 1ull << 17;

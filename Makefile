@@ -217,6 +217,20 @@ FORCE:
 
 all: $(EXE) $(if $(GEN_SRC),$(GAMELIB))
 
+# Online co-op's connections (runtime/hle/netrelay.cpp for runtime/hle/online.c): libdatachannel over Mbed TLS, static,
+# from tools/build_netdeps.sh into NETDEPS. Without them the build has no online co-op.
+NETDEPS  ?= $(if $(filter windows,$(PLATFORM)),build/deps-win,$(if $(filter android,$(PLATFORM)),build/android/netdeps,$(if \
+            $(filter linux,$(PLATFORM)),$(DEPS),build/deps)))
+NET_WEBRTC := $(if $(NETDEPS),$(wildcard $(NETDEPS)/lib/libdatachannel.a))
+NET_OBJ  := $(B)/rt/hle/netrelay.o
+$(NET_OBJ): runtime/hle/netrelay.h
+ifneq ($(NET_WEBRTC),)
+$(NET_OBJ): $(NET_WEBRTC)  # (libraries built after an object without them: rebuilt with them)
+$(NET_OBJ): CXXFLAGS += -DNET_WEBRTC -DRTC_STATIC -I$(NETDEPS)/include
+NET_LIBS := -L$(NETDEPS)/lib -ldatachannel -ljuice -lusrsctp -lmbedtls -lmbedx509 -lmbedcrypto \
+            $(if $(filter windows,$(PLATFORM)),-lws2_32 -liphlpapi -lbcrypt -lcrypt32)
+endif
+
 # (a chunk marked on its first line - tools/patches.py LIGHT_BUILD - without the optimizer's IR passes, as the setup
 # builds it: runtime/gamebuild.c)
 $(B)/obj/%.o: $(GEN)/%.c runtime/cpu.h runtime/cpu32.h
@@ -273,9 +287,9 @@ endif
 # linked to a temp file, then renamed over: a copy of the game still running keeps its (old) file - relinking in
 # place gets running copies killed by macOS (code signature of the changed pages). The temp file keeps the real name
 # (in a folder of its own): on Windows the import library records the name the game code library loads it by.
-$(EXE): $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ) $(SYNC_OBJ) $(IMGUI_OBJ)
+$(EXE): $(RT_OBJ) $(BACKEND_OBJ) $(UI_OBJ) $(SYNC_OBJ) $(IMGUI_OBJ) $(NET_OBJ)
 	@mkdir -p $(dir $@)link
-	$(CXX) -o $(dir $@)link/$(notdir $@) $^ $(LDFLAGS)
+	$(CXX) -o $(dir $@)link/$(notdir $@) $^ $(NET_LIBS) $(LDFLAGS)
 	mv -f $(dir $@)link/$(notdir $@) $@
 
 # its id file (<library>.id) says what it was built from without loading it (runtime/gamelib.c)
@@ -364,8 +378,10 @@ DIST     := build/dist/Reluxe
 WIN_B    := build/win-release
 deps-windows:
 	tools/build_deps_windows.sh
+	tools/build_netdeps.sh windows
 dist:
 	@[ -f build/deps-win/lib/libavcodec.dll.a ] || { echo "make deps-windows first (LGPL FFmpeg)"; exit 1; }
+	@[ -f build/deps-win/lib/libdatachannel.a ] || { echo "tools/build_netdeps.sh windows first (online co-op)"; exit 1; }
 	@[ -d build/helper/reluxegen ] || { echo "make gen-helper first (the game code generator)"; exit 1; }
 	@[ -x build/zig/zig.exe ] || { echo "tools/fetch_zig.sh first (the compiler)"; exit 1; }
 	@[ -f build/ffx/amd_fidelityfx_upscaler_vk.dll ] || { echo "tools/fetch_ffx.sh first (AMD FSR 3 / 4)"; exit 1; }
@@ -387,6 +403,7 @@ dist:
 	cp docs/icon/icon_1024.png "$(DIST)/icon.png"  # (the start screen's picture)
 	cp recomplauncher.json "$(DIST)/"  # (the launcher's profile: setup, settings, saves)
 	cp README.md LICENSE "$(DIST)/"  # (licenses and source links of the bundled components: README "License")
+	if [ -d "$(NETDEPS)/licenses/netplay" ]; then mkdir -p "$(DIST)/licenses" && cp "$(NETDEPS)"/licenses/netplay/* "$(DIST)/licenses/"; fi  # (online co-op's libraries)
 	cp build/ffx/amd_fidelityfx_loader_vk.dll build/ffx/amd_fidelityfx_upscaler_vk.dll build/ffx/AMD-FSR-LICENSE.md "$(DIST)/"  # (FSR 3 / 4)
 	PATH="$(CURDIR)/build/deps-win/bin:$$PATH" ldd $(WIN_B)/reluxe.exe | awk '(/ucrt64/ || /deps-win/) && !/vulkan-1/ {print $$3}' | sort -u | \
 	    xargs -I{} cp -u {} "$(DIST)/"

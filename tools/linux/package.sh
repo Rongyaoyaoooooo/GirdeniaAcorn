@@ -43,6 +43,7 @@ cp third_party/fonts/Baloo2/Baloo2-SemiBold.ttf "$APPDIR/usr/bin/"  # (start scr
 cp third_party/fonts/Baloo2/OFL.txt "$APPDIR/usr/bin/Baloo2-OFL.txt"
 cp third_party/fonts/Inter/Inter-Regular.ttf third_party/fonts/Inter/Inter-SemiBold.ttf third_party/fonts/Inter/Inter-Bold.ttf "$APPDIR/usr/bin/"  # (start screen, OFL)
 cp third_party/fonts/Inter/OFL.txt "$APPDIR/usr/bin/Inter-OFL.txt"
+if [ -d "$P/licenses/netplay" ]; then mkdir -p "$APPDIR/usr/bin/licenses" && cp "$P"/licenses/netplay/* "$APPDIR/usr/bin/licenses/"; fi  # (online co-op's)
 cp README.md LICENSE "$APPDIR/usr/bin/"  # (licenses and source links of the bundled components: README "License")
 [ -d "$L/helper/reluxegen" ] || { echo "no game code generator helper: tools/linux/gen_helper.sh $ARCH first"; exit 1; }
 cp -R "$L/helper/reluxegen" build/zig "$APPDIR/usr/bin/"

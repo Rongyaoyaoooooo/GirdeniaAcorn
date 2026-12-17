@@ -15,6 +15,7 @@
 
 #include "../hle.h"
 #include "../settings.h"
+#include "online.h"
 
 #define PLAYERS_PTR 0xc99de8u
 #define PLAYERS_VT 0xdf96b0u
@@ -49,7 +50,7 @@ static void cheat_used(const char *what) {
 // takes at any value (a save with 8 7 3 0 there, all four at 99 crashed the world map's loading, on a call through a
 // null function pointer at main 0x3b1b84, 2026-12-15)
 static void lives_frame(void) {
-    if (!g_settings.cheat_inf_lives) return;
+    if (!ONLINE_RULE(inf_lives, g_settings.cheat_inf_lives)) return;
     uint32_t pm = object_at(PLAYERS_PTR, PLAYERS_VT);
     if (!pm) return;
     volatile uint32_t *l = g32(pm + 0x28);
@@ -61,7 +62,7 @@ static void lives_frame(void) {
 static void timer_frame(void) {
     static uint32_t kept;
     uint32_t tm = object_at(TIMER_PTR, TIMER_VT);
-    if (!tm || !g_settings.cheat_stop_time) { kept = 0; return; }
+    if (!tm || !ONLINE_RULE(stop_time, g_settings.cheat_stop_time)) { kept = 0; return; }
     volatile uint32_t *t = g32(tm + 0x14);
     uint32_t now = *t;
     if (kept && now < kept && kept - now < 0x10000u) *t = kept, cheat_used("the course timer kept");

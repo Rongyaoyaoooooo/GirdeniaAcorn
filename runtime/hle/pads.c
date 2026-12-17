@@ -20,6 +20,7 @@
 #include "../input_bind.h"
 #include "../kernel.h"
 #include "../settings.h"
+#include "online.h"
 #include "pads.h"
 
 extern bool menu_input_captured(void);  // runtime/ui/menu.mm
@@ -126,7 +127,7 @@ SDL_Gamepad *pads_pressed(SDL_JoystickID id, bool p1_free) {
     SDL_Gamepad *pad = g_wait[i].pad;
     int p = 1;
     while (p < PADS_PLAYERS && (g_p[p].pad || g_p[p].on || keyboard_is(p))) p++;
-    if (!p1_free && p == PADS_PLAYERS) return NULL;  // (four are playing: it keeps waiting)
+    if (!p1_free && (p == PADS_PLAYERS || online_playing())) return NULL;  // (four are playing, or online: it keeps waiting)
     g_wait[i] = g_wait[--g_nwait];
     if (p1_free) return pad;
     Player *q = &g_p[p];
@@ -243,7 +244,12 @@ void pads_script_frame(uint64_t frame) {
 }
 
 // ---- what the game reads
-bool pads_connected(int p) { return p == 0 || (p > 0 && p < PADS_PLAYERS && (g_p[p].on || g_p[p].script_on)); }
+static OnlinePad g_online[PADS_PLAYERS];  // (a session's buttons for this step: the game's thread only)
+void pads_online(const OnlinePad all[PADS_PLAYERS]) { memcpy(g_online, all, sizeof g_online); }
+bool pads_connected(int p) {
+    if (online_playing()) return p >= 0 && p < online_rules()->players;  // (each on a computer of their own: always there)
+    return p == 0 || (p > 0 && p < PADS_PLAYERS && (g_p[p].on || g_p[p].script_on));
+}
 int pads_count(void) {
     int n = 1;
     for (int p = 1; p < PADS_PLAYERS; p++) n += pads_connected(p);
@@ -257,7 +263,10 @@ void pads_state(int p, uint8_t *s) {
     uint64_t b = q->script_b;
     int32_t st[4];
     for (int i = 0; i < 4; i++) st[i] = q->script_st[i];
-    if (!menu_input_captured()) {
+    if (online_playing()) {
+        b = g_online[p].buttons;
+        for (int i = 0; i < 4; i++) st[i] = g_online[p].st[i];
+    } else if (!menu_input_captured()) {
         if (keyboard_is(p)) {
             uint64_t kb;
             int32_t ks[4];
@@ -291,17 +300,26 @@ bool pads_wanted(int *want, int *have) {
 }
 RT_ON_RESET(pads_reset) { g_want = 0; }
 
-// Holds the thread that asked until enough controllers are there; false: B pressed, by player 1 or anyone. The picture:
-// on the main menu another thread goes on presenting the game's frames, the prompt over them. In a course that one asks
-// itself, or sleeps until this one is done: then the last picture is shown again and again from here, as the name entry
-// does (menu.mm menu_keyboard_run) - never while the other may be presenting (both drew at once: a crash).
-static bool wait_for(int want) {
+// A thread of the game is held (for a controller here, for another player's buttons in online.c): called every 16 ms or
+// so, the picture stays on screen. On the main menu another thread may go on presenting the game's frames: nothing to do.
+// In a course that one is held itself, or sleeps until this one is done: then the last picture is shown again from here,
+// as the name entry does (menu.mm menu_keyboard_run) - never while the other may be presenting (both drew at once: a crash).
+void hold_picture(HoldPicture *h) {
     extern void backend_represent(void);
     extern KThread *_Atomic g_present_thread;  // runtime/hle/game.c
-    KThread *me = kernel_current_thread(), *shows = g_present_thread;
-    uint32_t waits = 0;
-    uint64_t asleep_since = 0;
-    LOG("[input] thread %x waits for controllers; thread %x presents\n", me ? me->handle : 0, shows ? shows->handle : 0);
+    KThread *shows = g_present_thread;
+    uint64_t t = SDL_GetTicksNS();
+    if (!shows) return;
+    if (shows != kernel_current_thread()) {  // asleep in one and the same wait for 50 ms: it waits for this thread
+        if (!atomic_load(&shows->asleep) || shows->waits != h->waits || !h->since) h->waits = shows->waits, h->since = t;
+        if (!atomic_load(&shows->asleep) || t - h->since <= 50000000ull) return;
+    }
+    backend_represent();
+}
+
+// Holds the thread that asked until enough controllers are there; false: B pressed, by player 1 or anyone
+static bool wait_for(int want) {
+    HoldPicture hold = {0};
     uint64_t t0 = SDL_GetTicksNS();
     bool up = false, ok = true;
     g_want = want;
@@ -311,10 +329,7 @@ static bool wait_for(int want) {
         bool back = b >> BIND_B & 1;
         if (!back) up = true;  // (let go since the screen came)
         else if (up) { ok = false; break; }
-        if (shows && shows != me) {  // asleep in one and the same wait for 50 ms: it waits for this thread
-            if (!atomic_load(&shows->asleep) || shows->waits != waits || !asleep_since) waits = shows->waits, asleep_since = t;
-        }
-        if (shows == me || (shows && atomic_load(&shows->asleep) && t - asleep_since > 50000000ull)) backend_represent();
+        hold_picture(&hold);
         uint64_t dt = SDL_GetTicksNS() - t;
         if (dt < 16000000ull) SDL_DelayNS(16000000ull - dt);
     }
@@ -330,7 +345,7 @@ HLE_FUNC("_ZN2nn3hid21ShowControllerSupportEPNS0_27ControllerSupportResultInfoER
     const int8_t *arg = (const int8_t *)(uintptr_t)c->x[1];
     int want = arg[0] < 1 ? 1 : arg[0] > PADS_PLAYERS ? PADS_PLAYERS : arg[0], have = pads_count();
     LOG("[input] the game asks for %d controller%s: %d there\n", want, want == 1 ? "" : "s", have);
-    if (have >= want || wait_for(want)) {
+    if (have >= want || (!online_playing() && wait_for(want))) {  // (in a session: as many as are in it, no more)
         memset(out, 0, 8);
         out[0] = (uint8_t)(arg[5] ? 1 : want);
         c->x[0] = 0;

@@ -26,6 +26,7 @@ extern "C" {
 #include "../settings.h"
 #include "../nvn/dlss.h"
 #include "../nvn/fsr.h"
+#include "../hle/online.h"
 #include "../hle/pads.h"
 #include "../hle/wiimote.h"
 #include "menu.h"
@@ -1465,6 +1466,8 @@ static void tab_quit(float scale, bool in_game) {
         ask = 0;
     const char *lost = in_game ? "\n\nProgress since your last save is lost." : "";
     char d1[200], d2[200];
+    OnlineView ov;
+    if (in_game && online_playing()) online_view(&ov), lost = ov.host ? "\n\nThis ends the online session for everyone." : "\n\nThe others play on without you.";
     snprintf(d1, sizeof d1, "Leaves the game for the Reluxe start screen (PLAY starts it again).%s", lost);
     snprintf(d2, sizeof d2, "Closes Reluxe.%s", lost);
     opt_begin("##quit", scale);
@@ -2214,6 +2217,11 @@ static void tab_controls_rows(void) {
                        "a player of its own, so two can play with one controller; more controllers are then players 3 "
                        "and 4."))
             settings_save();
+        if (opt_int("Online input delay", &g_settings.online_delay, 0, 10, 1, 0, "%d frames",
+                    "Online co-op: how long your own buttons wait, so that they reach the other players in time (a frame is a "
+                    "60th of a second). Auto finds the least the connection allows and moves with it. A fixed number stays as "
+                    "it is: too low for the connection, and the game stutters for everyone. From the next session.", "Auto"))
+            settings_save();
     }
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
@@ -2766,6 +2774,46 @@ static void coop_draw(ImGuiIO &io) {
     }
 }
 
+// Online co-op (runtime/hle/online.c), over the running game: who it waits for once that takes a moment, who left, and
+// why a session ended. In the menu's look.
+static bool online_shown(OnlineView *v) {
+    v->phase = ON_OFF;
+    if (!online_playing()) return false;
+    online_view(v);
+    return v->phase == ON_ENDED || v->message[0] || (v->waiting_for >= 0 && v->waited_ms > 1500);
+}
+static void online_draw(ImGuiIO &io, const OnlineView &v) {
+    using namespace look;
+    f_big = g_gfonts.big, f_small = g_gfonts.small;
+    k = io.DisplaySize.y / 720.0f;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    if (v.phase == ON_ENDED) {
+        const char *title = "The session is over", *next = "Back to the start screen in a moment";
+        float px = 30 * k, sx = 21 * k, pad = 28 * k, wrap = 620 * k;
+        ImVec2 t = measure(px, title), m = measure(sx, v.message, wrap), n = measure(sx, next);
+        float w = fmaxf(fmaxf(t.x, m.x), n.x) + 2 * pad, h = t.y + m.y + n.y + 2 * pad + 26 * k;
+        ImVec2 a((io.DisplaySize.x - w) * 0.5f, (io.DisplaySize.y - h) * 0.5f), b(a.x + w, a.y + h);
+        dl->AddRectFilled(ImVec2(0, 0), io.DisplaySize, u32(backdrop, 0.6f));
+        dl->AddRectFilled(a, b, u32(card), 14 * k);
+        dl->AddRect(a, b, u32(line), 14 * k, 0, fmaxf(1.0f, 2 * k));
+        draw_text(dl, px, ImVec2(a.x + pad, a.y + pad), u32(yellow), title);
+        draw_text(dl, sx, ImVec2(a.x + pad, a.y + pad + t.y + 12 * k), u32(text), v.message, wrap);
+        draw_text(dl, sx, ImVec2(a.x + pad, b.y - pad - n.y), u32(dim), next);
+        return;
+    }
+    char words[220];
+    int who = v.waiting_for;
+    if (who >= 0 && who < ONLINE_PLAYERS && v.waited_ms > 1500) snprintf(words, sizeof words, "Waiting for %s...", v.p[who].name);
+    else snprintf(words, sizeof words, "%s", v.message), who = -1;
+    float px = 22 * k, pad = 14 * k, r = 8 * k;
+    ImVec2 t = measure(px, words);
+    float w = t.x + 2 * pad + (who >= 0 ? 3 * r : 0), h = t.y + pad;
+    ImVec2 a((io.DisplaySize.x - w) * 0.5f, io.DisplaySize.y - h - 28 * k), b(a.x + w, a.y + h);
+    dl->AddRectFilled(a, b, u32(card), h * 0.5f);
+    if (who >= 0) dl->AddCircleFilled(ImVec2(a.x + pad + r, (a.y + b.y) * 0.5f), r, u32(k_player_col[who]), 24);
+    draw_text(dl, px, ImVec2(a.x + pad + (who >= 0 ? 3 * r : 0), a.y + pad * 0.5f), u32(text), words);
+}
+
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
     bool open = g_open.load();
@@ -2773,7 +2821,9 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     bool popup = achievements_popup_active(!open && !kbd);  // (one just earned: over the game, not over the menu)
     int toad_card = !open && !kbd ? game_toad_swap_shown() : 0;
     bool coop = !open && !kbd && coop_shown();
-    if (!open && !kbd && !g_settings.show_fps && !popup && !toad_card && !coop) {
+    OnlineView onl;
+    bool online = online_shown(&onl);  // (over the menu too)
+    if (!open && !kbd && !g_settings.show_fps && !popup && !toad_card && !coop && !online) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         return;
     }
@@ -2820,6 +2870,15 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
             ImGui::SetWindowFontScale(1.0f);
         }
 #endif
+        if (online_playing()) {
+            OnlineView v;
+            online_view(&v);
+            int ping = 0;
+            for (int i = 0; i < v.players; i++) if (i != v.me && v.p[i].ping > ping) ping = v.p[i].ping;
+            ImGui::SetWindowFontScale(0.6f);
+            ImGui::TextDisabled("online: ping %d ms, delay %d", ping, v.delay);
+            ImGui::SetWindowFontScale(1.0f);
+        }
         ImGui::End();
     }
 
@@ -2836,6 +2895,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (popup && !open && !kbd) achievements_popup_draw(io.DisplaySize, g_menu_font, g_menu_font_big, scale);
     if (kbd) keyboard_draw(io, scale);
     if (coop) coop_draw(io);
+    if (online) online_draw(io, onl);
     ImGui::Render();
     g_text_busy = open && ui_text_busy();
     g_text_field = open && GImGui->PlatformImeData.WantVisible;  // (an InputText being edited this frame)

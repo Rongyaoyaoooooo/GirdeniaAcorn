@@ -54,7 +54,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   computer
 - Fast-forward (the right stick pressed in, or the key left of 1), with its speed in the Gameplay tab
 - Shaders built ahead of time, so nothing hitches the first time it's drawn
-- A start screen in the game's look; the game starts only from **Play** (or straight away with `--play`)
+- A clean start screen: the game starts only from **Play** (or straight away with `--play`); Settings, setup and the game
+  files from there
 - Report a bug from inside Reluxe (F1 menu: Report a bug): your answers and the log go to
   [Issues](https://github.com/gminustwo/reluxe/issues) under your own GitHub account
 - Portable: everything it writes stays in its own folder
@@ -175,7 +176,7 @@ game.
 Reluxe's code - LAS Recomp's, PrimeRecomp's, Spaceship's and the changes made for New Super Mario Bros. U Deluxe - is
 open source under the [MIT License](LICENSE). Third-party components keep their own licenses: Dear ImGui (MIT), Vulkan
 Memory Allocator (MIT), SMAA (MIT), AMD FSR 1 (MIT), AMD's FSR API headers (MIT), bcdec (MIT), miniz (MIT), zstd (BSD),
-code ported from Ryujinx (MIT), the Baloo 2 font (SIL OFL 1.1), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically),
+code ported from Ryujinx (MIT), the Baloo 2 and Inter fonts (SIL OFL 1.1), SDL 3 (zlib), FFmpeg (LGPL 2.1+, linked dynamically),
 shaderc (Apache 2.0), the Zig compiler (MIT; its LLVM / Clang / LLD: Apache 2.0 with LLVM exceptions) and the game
 code generator helper's bundled libraries (Capstone: BSD; Unicorn: GPL 2.0 - the helper is a separate program the
 setup runs; python-lz4: BSD). The license covers Reluxe's code only - it grants nothing for Nintendo's game, which you

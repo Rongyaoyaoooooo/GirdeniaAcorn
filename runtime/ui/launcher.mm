@@ -1,7 +1,8 @@
-// Start screen, shown before a game boots: Reluxe's name in flowers over the picked game's ground, a glass bubble per game
-// (reluxe_ui.h), and a row with Settings, Buy Me a Coffee and Quit. A bubble plays its game; until that game is set up it
-// asks for the player's own files instead. Nothing of the games ships with Reluxe: the player picks the folder with
-// their own game files (v1.0.0), we check the main module's build id, copy the files and build the game code.
+// Start screen, shown before a game boots (clean_ui.h's look, 2026-12-16: as the Longshot and Wondershot builders - a
+// dark window, one picture, the game's name, what's next and one button for it): Reluxe's icon, Play, and along the top
+// Settings, Buy Me a Coffee and Quit. Until the game is set up the button asks for the player's own files instead.
+// Nothing of the game ships with Reluxe: the player picks the folder with their own game files (v1.0.0), we check the
+// main module's build id, copy the files and build the game code.
 //
 // Skipped with --play, LARECOMP_NO_LAUNCHER=1, or any scripted test run (LARECOMP_INPUT): tests boot straight in.
 // The in-game menu's "Quit to Start Screen" comes back here without leaving the process (runtime/main.c reboots the game).
@@ -21,9 +22,9 @@
 #include "imgui.h"
 #include "imgui_internal.h"  // (SetKeyOwner)
 #include "option_rows.h"
-#include "reluxe_ui.h"
 #include "osk.h"
 #include "theme.h"
+#include "clean_ui.h"
 #include "imgui_impl_vulkan.h"
 #include "imgui_impl_sdl3.h"
 
@@ -104,13 +105,13 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.2b"
+#define LARECOMP_VERSION "v0.0.2c"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
 // on GitHub Issues (Settings: Report a bug)
 #define DISCORD_INVITE ""  // (empty: the start screen shows no DISCORD)
-// Where players can support the project (the README's Buy Me a Coffee badge): the start screen's BUY ME A COFFEE
+// Where players can support the project (the README's Buy Me a Coffee badge): the start screen's heart button
 #define SUPPORT_URL "https://buymeacoffee.com/rengar"
 
 // "Alpha 1" / "Beta 2" / "Version 1.0.0"
@@ -191,7 +192,6 @@ static void check_titles(void) {
     for (int i = 0; i < TITLE_COUNT; i++) pick_title(i), check_title();
     pick_title(was);
 }
-static reluxe::Stage title_stage(int i) { return g_state[i].empty() ? reluxe::FLOWER : g_has_files[i] ? reluxe::BUD : reluxe::LEAF; }
 
 // v0.0.7 - v0.0.10 could set up from a game package (NSP / XCI), its game data read from the package as the game
 // played. That's gone: what such a setup left (romfs.src, which said how to read the package) is deleted, and the start
@@ -800,39 +800,52 @@ extern int g_tab_request_ext;
 extern "C" void menu_apply_window_requests(void *sdl_window);
 extern "C" int g_start_screen;  // runtime/hle/game.c: the start screen is up (no game loaded: don't read its memory)
 
-// The first PLAY ever (settings.menu_tip_seen): a note on opening the Reluxe menu in game (it isn't obvious),
+// The first Play ever (settings.menu_tip_seen): a note on opening the Reluxe menu in game (it isn't obvious),
 // OK starts the game. Returns true once OK is pressed. (LAS Recomp asked "authentic 16:9 or unlocked?" first; the
 // Aspect ratio setting only matters on windows wider than 16:9, so that isn't asked.)
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip)
 static bool g_update_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:update)
-static bool menu_tip(float s) {
-    bool go = false;
+static float layout_scale(ImVec2 ds) { return fminf(ds.y / 720.0f, ds.x / 1100.0f); }  // (1 at 1280 x 720)
+// A popup's heading (Inter Bold) and the room it takes
+static void popup_heading(const char *t, float size) {
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    float wrap = ImGui::GetContentRegionAvail().x;
+    ImVec2 z = clean::measure(clean::f_bold, size, t, wrap);
+    clean::draw_text(ImGui::GetWindowDrawList(), clean::f_bold, size, p, clean::u32(clean::text), t, wrap);
+    ImGui::Dummy(ImVec2(wrap, z.y + size * 0.4f));
+}
+static bool popup_begin(const char *id, float w, float s) {
     ImVec2 ds = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(fminf(ds.x * 0.8f, 760 * s), 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(36 * s, 28 * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 16 * s);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::panel);
-    bool open = ImGui::BeginPopupModal("##menutip", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+    ImGui::SetNextWindowSize(ImVec2(fminf(ds.x - 48 * s, w * s), 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28 * s, 26 * s));
+    bool open = ImGui::BeginPopupModal(id, NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                                        ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
-    if (open) {
-        ImGui::SetWindowFontScale(1.25f);
+    ImGui::PopStyleVar();
+    return open;
+}
+static bool menu_tip(float) {
+    bool go = false;
+    float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (popup_begin("##menutip", 520, s)) {
         // both sticks pressed in first (Steam keeps the home button for its overlay), then the home button
         static const char *const home[] = {"Home button", "Xbox button", "PlayStation button"};  // (bind_label_family)
         static const char *const sticks[] = {"both sticks pressed in", "LS + RS pressed in", "L3 + R3"};
+        popup_heading("Reluxe has its own menu", 21 * s);
         ImGui::PushTextWrapPos(0);
-        ImGui::TextUnformatted("Reluxe has its own menu: picture, sound, controls, mods and more.");
+        ImGui::PushStyleColor(ImGuiCol_Text, clean::text_dim);
+        ImGui::TextUnformatted("Picture, sound, controls, mods and more.");
+        ImGui::PopStyleColor();
         ImGui::Spacing();
         int fam = bind_label_family() % 3;
         ImGui::Text("Open it in game with F1, or on a controller with %s (or the %s).", sticks[fam], home[fam]);
         ImGui::PopTextWrapPos();
-        ImGui::Dummy(ImVec2(0, 14 * s));
-        ImGui::SetCursorPosX((ImGui::GetWindowWidth() - 180 * s) * 0.5f);
-        ImGui::SetItemDefaultFocus();
-        if (ImGui::Button("OK", ImVec2(180 * s, 44 * s)) || ImGui::IsKeyPressed(ImGuiKey_Enter) ||
-            ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown)) {
+        ImGui::Dummy(ImVec2(0, 12 * s));
+        float bw = 150 * s;
+        ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 28 * s - bw);
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        if (clean::button("ok", "Play", ImGui::GetCursorScreenPos(), ImVec2(bw, 42 * s), clean::PRIMARY, s, clean::I_PLAY) ||
+            ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceDown)) {
             g_settings.menu_tip_seen = true;
             settings_save();
             ImGui::CloseCurrentPopup();
@@ -845,115 +858,54 @@ static bool menu_tip(float s) {
 
 // The start screen's UPDATE item (issue #36, runtime/update.c): what's new, then Update now (installed here, then
 // restarted) or, where this copy can't install it, the release page
-static void update_popup(float s) {
-    ImVec2 ds = ImGui::GetIO().DisplaySize;
-    ImGui::SetNextWindowPos(ImVec2(ds.x * 0.5f, ds.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(fminf(ds.x * 0.85f, 900 * s), 0));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(36 * s, 28 * s));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 16 * s);
-    ImGui::PushStyleColor(ImGuiCol_PopupBg, theme::panel);
-    bool open = ImGui::BeginPopupModal("##update", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoMove | ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar(2);
-    if (!open) return;
+static void update_popup(float) {
+    float s = layout_scale(ImGui::GetIO().DisplaySize);
+    if (!popup_begin("##update", 580, s)) return;
     UpdateInfo u;
     char msg[300];
     int st = update_state(&u, NULL, msg, sizeof msg);
-    ImGui::SetWindowFontScale(1.15f);
-    ImGui::PushFont(g_font_menu);
-    ImGui::TextColored(theme::heading, "Reluxe %s", u.tag[0] == 'v' ? u.tag + 1 : u.tag);
-    ImGui::PopFont();
+    char head[96];
+    snprintf(head, sizeof head, "Reluxe %s", u.tag[0] == 'v' ? u.tag + 1 : u.tag);
+    popup_heading(head, 21 * s);
     ImGui::PushTextWrapPos(0);
-    if (u.name[0]) ImGui::TextUnformatted(u.name);
+    if (u.name[0]) {
+        ImGui::PushStyleColor(ImGuiCol_Text, clean::text_dim);
+        ImGui::TextUnformatted(u.name);
+        ImGui::PopStyleColor();
+    }
     ImGui::Spacing();
     if (st == UPD_FAILED) {
-        ImGui::TextColored(theme::warn, "%s", msg);
+        ImGui::TextColored(clean::warn, "%s", msg);
         ImGui::TextDisabled("Reluxe is as it was. The release page has the download.");
     } else {
-        for (int i = 0; i < u.nnews; i++) ImGui::BulletText("%s", u.news[i]);
+        for (int i = 0; i < u.nnews; i++) {
+            ImGui::Bullet();
+            ImGui::TextWrapped("%s", u.news[i]);
+        }
         ImGui::Spacing();
         ImGui::TextDisabled(u.installs ? "Your game files, saves and settings stay. Reluxe restarts by itself."
                                        : "Download it from the release page (this copy can't update itself).");
     }
     ImGui::PopTextWrapPos();
-    ImGui::Dummy(ImVec2(0, 14 * s));
-    float bw = 260 * s, bh = 44 * s;
-    if (st == UPD_AVAILABLE && u.installs) {
-        ImGui::SetItemDefaultFocus();
-        if (ImGui::Button("Update now", ImVec2(bw, bh))) update_install_start(), ImGui::CloseCurrentPopup();
-        ImGui::SameLine();
+    ImGui::Dummy(ImVec2(0, 12 * s));
+    float bh = 42 * s, gap = 10 * s;
+    bool install = st == UPD_AVAILABLE && u.installs;
+    const char *page = u.installs && st != UPD_FAILED ? "Release notes" : "Open the release page";
+    float w_inst = 150 * s, w_page = clean::measure(clean::f_semibold, 15 * s, page).x + 40 * s, w_not = 110 * s;
+    float total = (install ? w_inst + gap : 0) + w_page + gap + w_not;
+    ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 28 * s - total);
+    if (install) {
+        if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();
+        if (clean::button("now", "Update now", ImGui::GetCursorScreenPos(), ImVec2(w_inst, bh), clean::PRIMARY, s, clean::I_DOWNLOAD))
+            update_install_start(), ImGui::CloseCurrentPopup();
+        ImGui::SameLine(0, gap);
     }
-    if (ImGui::Button(u.installs && st != UPD_FAILED ? "Release notes" : "Open the release page", ImVec2(bw, bh)))
-        SDL_OpenURL(u.page);
-    ImGui::SameLine();
-    if (ImGui::Button("Not now", ImVec2(bw * 0.7f, bh)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
-        ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
+    if (clean::button("page", page, ImGui::GetCursorScreenPos(), ImVec2(w_page, bh), clean::SECONDARY, s)) SDL_OpenURL(u.page);
+    ImGui::SameLine(0, gap);
+    if (clean::button("not", "Not now", ImGui::GetCursorScreenPos(), ImVec2(w_not, bh), clean::GHOST, s) ||
+        ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false))
         ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
-}
-
-// A pill of glass with a word on it: the row along the bottom. w: pill_w's width for it.
-static float pill_w(const char *label, float size) { return g_font_menu->CalcTextSizeA(size, FLT_MAX, 0, label).x + size * 1.9f; }
-static bool pill_item(const char *label, ImVec2 at, float w, float size, float s, bool focus) {
-    float h = size * 1.75f;
-    ImGui::SetCursorScreenPos(at);
-    ImGui::PushID(label);
-    if (focus) ImGui::SetKeyboardFocusHere();
-    // (EnableNav: otherwise an InvisibleButton can't be reached with the d-pad / arrow keys - ImGui 1.91)
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (the pill lights up, no box)
-    bool clicked = ImGui::InvisibleButton("##pill", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
-    ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered() && (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0) && !ImGui::IsItemFocused())
-        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());  // (one thing lit at a time)
-    bool hot = ImGui::IsItemFocused();
-    ImGui::PopID();
-    float *lit = ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(label), 0);
-    *lit += ((hot ? 1.0f : 0.0f) - *lit) * fminf(1, ImGui::GetIO().DeltaTime * 14);
-    float grow = 3 * s * *lit;
-    ImVec2 a(at.x - grow, at.y - grow * 0.5f), b(at.x + w + grow, at.y + h + grow * 0.5f);
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    reluxe::glass_pill(dl, a, b, *lit, s);
-    ImVec2 tsz = g_font_menu->CalcTextSizeA(size, FLT_MAX, 0, label);
-    reluxe::glass_text(dl, g_font_menu, size, ImVec2((a.x + b.x - tsz.x) * 0.5f, (a.y + b.y - tsz.y) * 0.5f), label, *lit);
-    return clicked;
-}
-
-// A game's bubble (reluxe_ui.h) with its name and what it needs under it. Returns true when it's chosen; *hot: the
-// cursor or the mouse is on it.
-static bool game_item(int i, ImVec2 c, float r, float s, bool focus, bool busy, bool *hot) {
-    ImGui::SetCursorScreenPos(ImVec2(c.x - r * 1.25f, c.y - r));
-    ImGui::PushID(i);
-    if (focus) ImGui::SetKeyboardFocusHere();
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-    bool clicked = ImGui::InvisibleButton("##game", ImVec2(r * 2.5f, r * 2 + 78 * s), ImGuiButtonFlags_EnableNav);
-    ImGui::PopStyleColor();
-    if (ImGui::IsItemHovered() && (ImGui::GetIO().MouseDelta.x != 0 || ImGui::GetIO().MouseDelta.y != 0) && !ImGui::IsItemFocused())
-        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
-    *hot = ImGui::IsItemFocused();
-    ImGui::PopID();
-    static float lit[TITLE_COUNT];  // (the picked one stays half lit while the cursor is on the row below)
-    float want = i == title_index() ? *hot ? 1.0f : 0.5f : 0.0f;
-    lit[i] += (want - lit[i]) * fminf(1, ImGui::GetIO().DeltaTime * 11);
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    reluxe::Stage stage = title_stage(i);
-    reluxe::bubble(dl, c, r, i, stage, lit[i]);
-    float ns = 31 * s * (1 + 0.06f * lit[i]), y = c.y + r * 1.17f, a = 0.72f + 0.28f * lit[i];
-    ImVec2 nz = g_font_menu->CalcTextSizeA(ns, FLT_MAX, 0, k_titles[i].port);
-    reluxe::glass_text(dl, g_font_menu, ns, ImVec2(c.x - nz.x * 0.5f, y), k_titles[i].port, lit[i] * 0.9f, a);
-    // ready: the game's own name. Else what's missing.
-    std::string sub = k_titles[i].name;
-    if (busy) sub = "Setting up...";
-    else if (stage == reluxe::BUD) sub += ": press to update";
-    else if (g_state[i] == FILES_INCOMPLETE) sub += ": files missing";
-    else if (stage == reluxe::LEAF) sub = "Add your " + sub + " files";
-    float ss = 18.5f * s;
-    ImVec2 sz = g_font_small->CalcTextSizeA(ss, FLT_MAX, 0, sub.c_str());
-    ImVec2 sp(c.x - sz.x * 0.5f, y + nz.y * 0.86f);
-    const ImVec4 &col = stage == reluxe::FLOWER && !busy ? theme::text_dim : theme::warn;
-    for (float d : {1.2f, 2.2f}) dl->AddText(g_font_small, ss, ImVec2(sp.x + d * s * 0.6f, sp.y + d * s), IM_COL32(0, 6, 10, 150), sub.c_str());
-    dl->AddText(g_font_small, ss, sp, theme::u32(col, a), sub.c_str());
-    return clicked;
 }
 
 // Controllers, as in the in-game menu (runtime/ui/menu.mm): read straight from SDL; A confirms, B goes back (the face
@@ -998,6 +950,9 @@ static bool launcher_pad_event(const SDL_Event &e) {
         return true;
     case SDL_EVENT_GAMEPAD_BUTTON_DOWN: case SDL_EVENT_GAMEPAD_BUTTON_UP: {
         ImGuiKey k = launcher_pad_key(e.gbutton.which, e.gbutton.button);
+        // (ImGui takes the first A as "show the cursor" while it's hidden - its focus set from code, as on Play when
+        // the screen opens: shown first, so that A plays at once and the cursor's ring is there)
+        if (k != ImGuiKey_None && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ImGui::SetNavCursorVisible(true);
         if (k != ImGuiKey_None) io.AddKeyEvent(k, e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
         return true;
     }
@@ -1324,7 +1279,7 @@ static void sync_popup(float s) {
         (!asking && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))))
         ImGui::CloseCurrentPopup(), g_sync_closed = true;  // (the controller's cursor back on PLAY)
     ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Decide later: PLAY uses this device's save, and nothing goes up to the server until you choose "
+    ImGui::TextDisabled("Decide later: Play uses this device's save, and nothing goes up to the server until you choose "
                         "(Settings > Prelaunch > Save sync).");
     ImGui::PopTextWrapPos();
     ImGui::EndPopup();
@@ -1438,34 +1393,176 @@ static void prelaunch_tab(float sc) {
     ImGui::PopTextWrapPos();
 }
 
-// Everything dimmed, a panel in front: a title, a progress bar (f: 0..1), a line under it and notes under that
-static void progress_panel(ImVec2 ds, float sc, const char *title, const char *line, const char *const *notes, int nnotes,
+// Everything dimmed, a card in front: a title, a progress bar (f: 0..1), a line under it and notes under that
+static void progress_panel(ImVec2 ds, float, const char *title, const char *line, const char *const *notes, int nnotes,
                            float f) {
+    float s = layout_scale(ds);
     ImDrawList *fg = ImGui::GetForegroundDrawList();
     ImVec2 o = ImGui::GetMainViewport()->Pos;
-    fg->AddRectFilled(o, ImVec2(o.x + ds.x, o.y + ds.y), IM_COL32(0, 0, 0, 170));
-    float tfs = g_font_menu->FontSize * 0.75f, sfs = g_font_small->FontSize * 0.85f;
-    ImVec2 ts = g_font_menu->CalcTextSizeA(tfs, FLT_MAX, 0, title);
-    float line_h = g_font_small->CalcTextSizeA(sfs, FLT_MAX, 0, "A").y;
-    float pw = fminf(ds.x * 0.6f, 900 * sc), bar_y = 36 * sc + ts.y + 30 * sc;
-    for (int i = 0; i < nnotes; i++)  // (wide enough for its text, within the window)
-        pw = fmaxf(pw, g_font_small->CalcTextSizeA(sfs, FLT_MAX, 0, notes[i]).x + 96 * sc);
-    pw = fminf(fmaxf(pw, ts.x + 96 * sc), ds.x - 32 * sc);
-    float ph = bar_y + 24 * sc + 26 * sc + line_h + (nnotes ? 14 * sc + nnotes * line_h : 0) + 40 * sc;
+    fg->AddRectFilled(o, ImVec2(o.x + ds.x, o.y + ds.y), IM_COL32(0, 0, 0, 165));
+    float pw = fminf(ds.x - 48 * s, 560 * s), in = 28 * s, tw = pw - 2 * in, tfs = 20 * s, lfs = 14.5f * s, nfs = 13 * s;
+    float nh = 0;
+    for (int i = 0; i < nnotes; i++) nh += clean::measure(clean::f_regular, nfs, notes[i], tw).y + 4 * s;
+    float ph = in + tfs * 1.25f + 20 * s + 8 * s + 16 * s + lfs * 1.25f + (nnotes ? 10 * s + nh : 0) + in;
     ImVec2 a(o.x + (ds.x - pw) * 0.5f, o.y + (ds.y - ph) * 0.5f), b(a.x + pw, a.y + ph);
-    fg->AddRectFilled(a, b, theme::u32(theme::panel, 0.98f), 14 * sc);
-    fg->AddRect(a, b, theme::u32(theme::accent, 0.55f), 14 * sc, 0, 1.5f * sc);
-    fg->AddText(g_font_menu, tfs, ImVec2((a.x + b.x - ts.x) * 0.5f, a.y + 36 * sc), theme::u32(theme::heading), title);
-    ImVec2 ba(a.x + 48 * sc, a.y + bar_y), bb(b.x - 48 * sc, a.y + bar_y + 24 * sc);
-    fg->AddRectFilled(ba, bb, IM_COL32(255, 255, 255, 25), 12 * sc);
-    if (f > 0) fg->AddRectFilled(ba, ImVec2(ba.x + (bb.x - ba.x) * fminf(f, 1), bb.y), theme::u32(theme::accent), 12 * sc);
-    ImVec2 ls = g_font_small->CalcTextSizeA(sfs, FLT_MAX, 0, line);
-    fg->AddText(g_font_small, sfs, ImVec2((a.x + b.x - ls.x) * 0.5f, bb.y + 26 * sc), theme::u32(theme::text), line);
+    clean::card(fg, a, b, s);
+    float x = a.x + in, y = a.y + in;
+    clean::draw_text(fg, clean::f_bold, tfs, ImVec2(x, y), clean::u32(clean::text), title);
+    y += tfs * 1.25f + 20 * s;
+    clean::progress(fg, ImVec2(x, y), ImVec2(b.x - in, y + 8 * s), f, s);
+    y += 8 * s + 16 * s;
+    clean::draw_text(fg, clean::f_regular, lfs, ImVec2(x, y), clean::u32(clean::text), line, tw);
+    y += lfs * 1.25f + 10 * s;
     for (int i = 0; i < nnotes; i++) {
-        ImVec2 ns = g_font_small->CalcTextSizeA(sfs, FLT_MAX, 0, notes[i]);
-        fg->AddText(g_font_small, sfs, ImVec2((a.x + b.x - ns.x) * 0.5f, bb.y + 26 * sc + (i + 1) * line_h + 14 * sc),
-                    theme::u32(theme::text_dim), notes[i]);
+        clean::draw_text(fg, clean::f_regular, nfs, ImVec2(x, y), clean::u32(clean::text_dim), notes[i], tw);
+        y += clean::measure(clean::f_regular, nfs, notes[i], tw).y + 4 * s;
     }
+}
+
+// ------------------------------------------------------------------ the start screen's own pieces (clean_ui.h)
+// The picture in the middle: Reluxe's icon (docs/icon/icon_1024.png, shipped as icon.png), made smaller by halves
+// (2 x 2 averaged) to the first size at least as big as it's drawn; a soft round light for behind it
+static uint64_t g_hero_tex, g_glow_tex;
+static int g_hero_px;
+extern "C" uint64_t vk_imgui_texture_rgba(const void *rgba, int w, int h);  // runtime/nvn/vulkan/imgui_glue.cpp
+extern "C" void vk_imgui_texture_free(uint64_t id);
+static void hero_load(int want) {
+    static bool tried;
+    if ((g_hero_tex && (g_hero_px >= want || g_hero_px >= 1024)) || (tried && !g_hero_tex)) return;
+    tried = true;
+    char p[1100];
+    if (!rt_resource("icon.png", "docs/icon/icon_1024.png", p, sizeof p)) return;
+    SDL_Surface *s0 = SDL_LoadPNG(p);
+    SDL_Surface *sf = s0 ? SDL_ConvertSurface(s0, SDL_PIXELFORMAT_RGBA32) : NULL;
+    if (s0) SDL_DestroySurface(s0);
+    if (!sf) return;
+    int w = sf->w, h = sf->h;
+    std::vector<uint8_t> px((size_t)w * h * 4);
+    for (int y = 0; y < h; y++) memcpy(&px[(size_t)y * w * 4], (const uint8_t *)sf->pixels + (size_t)y * sf->pitch, (size_t)w * 4);
+    SDL_DestroySurface(sf);
+    while (w / 2 >= want && h / 2 >= want && !(w & 1) && !(h & 1)) {  // (each pixel: its four, weighed by how opaque)
+        int nw = w / 2, nh = h / 2;
+        std::vector<uint8_t> q((size_t)nw * nh * 4);
+        for (int y = 0; y < nh; y++)
+            for (int x = 0; x < nw; x++) {
+                float c[4] = {0, 0, 0, 0};
+                for (int k = 0; k < 4; k++) {
+                    const uint8_t *o = &px[((size_t)(y * 2 + k / 2) * w + (x * 2 + k % 2)) * 4];
+                    float al = o[3] / 255.0f;
+                    c[0] += o[0] * al, c[1] += o[1] * al, c[2] += o[2] * al, c[3] += al;
+                }
+                uint8_t *d = &q[((size_t)y * nw + x) * 4];
+                for (int i = 0; i < 3; i++) d[i] = c[3] > 0 ? (uint8_t)(c[i] / c[3] + 0.5f) : 0;
+                d[3] = (uint8_t)(c[3] / 4 * 255 + 0.5f);
+            }
+        px.swap(q), w = nw, h = nh;
+    }
+    if (g_hero_tex) vk_imgui_texture_free(g_hero_tex);
+    g_hero_tex = vk_imgui_texture_rgba(px.data(), w, h), g_hero_px = w;
+}
+static void glow_load(void) {  // (the gold and how faint it is in the texture, with a grain of noise: no rings)
+    if (g_glow_tex) return;
+    const int n = 256;
+    std::vector<uint8_t> px((size_t)n * n * 4);
+    uint32_t seed = 0x9E3779B9u;
+    for (int y = 0; y < n; y++)
+        for (int x = 0; x < n; x++) {
+            float dx = (x + 0.5f) / n * 2 - 1, dy = (y + 0.5f) / n * 2 - 1, r = sqrtf(dx * dx + dy * dy);
+            seed = seed * 1664525u + 1013904223u;
+            float noise = ((seed >> 8) & 0xFFFF) / 65535.0f - 0.5f;
+            float a = (r >= 1 ? 0 : powf(1 - r, 2.4f)) * 0.11f * 255 + noise;
+            uint8_t *o = &px[((size_t)y * n + x) * 4];
+            o[0] = 249, o[1] = 188, o[2] = 27, o[3] = (uint8_t)(a < 0 ? 0 : a > 255 ? 255 : a + 0.5f);
+        }
+    g_glow_tex = vk_imgui_texture_rgba(px.data(), n, n);
+}
+static void hero_free(void) {
+    if (g_hero_tex) vk_imgui_texture_free(g_hero_tex);
+    if (g_glow_tex) vk_imgui_texture_free(g_glow_tex);
+    g_hero_tex = g_glow_tex = 0, g_hero_px = 0;
+}
+// The window behind it all: flat, and a faint warm light where the picture is (r 0: none)
+static void clean_backdrop(ImDrawList *dl, ImVec2 ds, ImVec2 at, float r) {
+    ImVec2 o = ImGui::GetMainViewport()->Pos;
+    dl->AddRectFilled(o, ImVec2(o.x + ds.x, o.y + ds.y), clean::u32(clean::bg));
+    if (g_glow_tex && r > 0)
+        dl->AddImage((ImTextureID)g_glow_tex, ImVec2(at.x - r, at.y - r), ImVec2(at.x + r, at.y + r), ImVec2(0, 0),
+                     ImVec2(1, 1), IM_COL32(255, 255, 255, 255));
+}
+// Reluxe's icon and name, at the top left
+static void brand(ImDrawList *dl, ImVec2 p, float s) {
+    float z = 30 * s, fs = 17 * s;
+    if (g_hero_tex) dl->AddImage((ImTextureID)g_hero_tex, p, ImVec2(p.x + z, p.y + z));
+    ImVec2 tz = clean::measure(clean::f_bold, fs, "Reluxe");
+    clean::draw_text(dl, clean::f_bold, fs, ImVec2(p.x + z + 10 * s, p.y + (z - tz.y) * 0.5f), clean::u32(clean::text), "Reluxe");
+}
+// Setup's steps along the top: the game files, setting up, playing (at: the one now)
+static void stepper(ImDrawList *dl, float cx, float y, int at, float s) {
+    static const char *const names[] = {"Game files", "Set up", "Play"};
+    float fs = 14 * s, dz = 22 * s, gap = 16 * s, pad = 7 * s, iw[3], w = pad * 2 + gap * 2 + 8 * s;
+    for (int i = 0; i < 3; i++) iw[i] = dz + 12 * s + clean::measure(clean::f_semibold, fs, names[i]).x, w += iw[i];
+    ImVec2 a(cx - w * 0.5f, y), b(cx + w * 0.5f, y + dz + pad * 2);
+    float r = (b.y - a.y) * 0.5f;
+    dl->AddRectFilled(a, b, clean::u32(clean::surface), r);
+    dl->AddRect(a, b, clean::u32(clean::border), r, 0, fmaxf(1.0f, s));
+    float x = a.x + pad;
+    for (int i = 0; i < 3; i++) {
+        bool on = i == at, done = i < at;
+        if (on) dl->AddRectFilled(ImVec2(x - 3 * s, a.y + 3 * s), ImVec2(x + iw[i] + 10 * s, b.y - 3 * s), clean::u32(clean::surface_hi), r - 3 * s);
+        ImVec2 c(x + dz * 0.5f + 1 * s, (a.y + b.y) * 0.5f);
+        dl->AddCircleFilled(c, dz * 0.5f, clean::u32(on ? clean::accent : done ? clean::good : clean::border), 24);
+        if (done) clean::icon(dl, clean::I_CHECK, c, dz * 0.85f, IM_COL32(255, 255, 255, 255));
+        else {
+            char n[4];
+            snprintf(n, sizeof n, "%d", i + 1);
+            ImVec2 nz = clean::measure(clean::f_semibold, fs * 0.9f, n);
+            clean::draw_text(dl, clean::f_semibold, fs * 0.9f, ImVec2(c.x - nz.x * 0.5f, c.y - nz.y * 0.5f),
+                        clean::u32(on ? clean::text : clean::text_dim), n);
+        }
+        ImVec2 tz = clean::measure(clean::f_semibold, fs, names[i]);
+        clean::draw_text(dl, clean::f_semibold, fs, ImVec2(x + dz + 10 * s, c.y - tz.y * 0.5f),
+                    clean::u32(on ? clean::text : clean::text_dim), names[i]);
+        x += iw[i] + gap;
+    }
+}
+// A row of the game-files page: a card with an icon, a name and a line under it (ok: a green check before the line,
+// which is then in the text's color), and a button on the right. Returns true when the button is pressed.
+static bool file_row(const char *id, clean::Icon ic, const char *name, const std::string &line, bool ok, const char *btn,
+                     ImVec2 a, float w, float s, bool enabled, bool focus, clean::Kind kind = clean::SECONDARY) {
+    float h = 68 * s, bw = 120 * s, bh = 38 * s;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 b(a.x + w, a.y + h);
+    clean::card(dl, a, b, s);
+    float iz = 24 * s, tx = a.x + 20 * s + iz + 16 * s;
+    clean::icon(dl, ic, ImVec2(a.x + 20 * s + iz * 0.5f, a.y + h * 0.5f), iz, clean::u32(clean::text_dim));
+    clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(tx, a.y + 14 * s), clean::u32(clean::text), name);
+    float lx = tx, lw = b.x - 20 * s - bw - 16 * s - tx;
+    if (ok) clean::icon(dl, clean::I_CHECK, ImVec2(lx + 7 * s, a.y + 44 * s), 15 * s, clean::u32(clean::good)), lx += 20 * s, lw -= 20 * s;
+    std::string l = clean::fit(clean::f_regular, 13 * s, line, lw);
+    clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(lx, a.y + 36 * s), clean::u32(ok ? clean::text : clean::text_dim), l.c_str());
+    if (!btn || !*btn) return false;
+    if (focus) ImGui::SetKeyboardFocusHere();
+    return clean::button(id, btn, ImVec2(b.x - 20 * s - bw, a.y + (h - bh) * 0.5f), ImVec2(bw, bh), kind, s, clean::I_NONE, enabled);
+}
+// What setup said last: a failure in a card with a red edge (the headline, what to do next), else a line with a check.
+// Returns the y under it.
+static float job_card(ImDrawList *dl, ImVec2 a, float w, float s, const std::string &job, const std::string &hint, bool failed) {
+    if (!failed) {
+        clean::icon(dl, clean::I_CHECK, ImVec2(a.x + 9 * s, a.y + 10 * s), 16 * s, clean::u32(clean::good));
+        clean::draw_text(dl, clean::f_semibold, 14 * s, ImVec2(a.x + 26 * s, a.y + 1 * s), clean::u32(clean::text), job.c_str());
+        return a.y + 30 * s;
+    }
+    float in = 18 * s, tx = a.x + in + 30 * s, tw = a.x + w - in - tx;
+    ImVec2 hz = clean::measure(clean::f_regular, 13.5f * s, hint.c_str(), tw);
+    float h = in + 15 * s * 1.3f + (hint.empty() ? 0 : 6 * s + hz.y) + in;
+    ImVec2 b(a.x + w, a.y + h);
+    clean::card(dl, a, b, s, ImVec4(clean::bad.x * 0.16f + clean::surface.x * 0.84f, clean::bad.y * 0.16f + clean::surface.y * 0.84f,
+                                    clean::bad.z * 0.16f + clean::surface.z * 0.84f, 1), clean::mix(clean::border, clean::bad, 0.55f));
+    clean::icon(dl, clean::I_WARN, ImVec2(a.x + in + 10 * s, a.y + in + 9 * s), 20 * s, clean::u32(clean::bad));
+    clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(tx, a.y + in), clean::u32(clean::text), job.c_str(), tw);
+    if (!hint.empty())
+        clean::draw_text(dl, clean::f_regular, 13.5f * s, ImVec2(tx, a.y + in + 15 * s * 1.3f + 6 * s), clean::u32(clean::text_dim), hint.c_str(), tw);
+    return b.y + 14 * s;
 }
 
 extern "C" void launcher_run(const char *root) {
@@ -1506,6 +1603,22 @@ extern "C" void launcher_run(const char *root) {
         g_font_title = io.Fonts->AddFontFromFileTTF(p, 92 * (b2 ? 2.3f : 1), NULL, ranges);
     }
     if (!g_font_menu) g_font_small = g_font_menu = g_font_title = io.Fonts->AddFontDefault();
+    // the start screen's own words (clean_ui.h): Inter (OFL, shipped: third_party/fonts/Inter), three weights, made
+    // large and drawn smaller (a 4K window's too); Settings keeps Baloo 2, the in-game menu's
+    {
+        static const ImWchar inter_ranges[] = {0x20, 0xFF, 0x2013, 0x2014, 0x2018, 0x201D, 0x2022, 0x2022, 0x2026, 0x2026,
+                                               0x2039, 0x203A, 0x2192, 0x2192, 0x2713, 0x2713, 0};
+        auto inter = [&](const char *file, float px) -> ImFont * {
+            char path[1024];
+            std::string dev = std::string("third_party/fonts/Inter/") + file;
+            if (!rt_resource(file, dev.c_str(), path, sizeof path)) return NULL;
+            return io.Fonts->AddFontFromFileTTF(path, px, NULL, inter_ranges);
+        };
+        clean::f_regular = inter("Inter-Regular.ttf", 48);
+        clean::f_semibold = inter("Inter-SemiBold.ttf", 48);
+        clean::f_bold = inter("Inter-Bold.ttf", 96);
+        if (!clean::f_regular) fprintf(stderr, "[launcher] Inter not found: ImGui's own font instead\n");
+    }
     ImGuiStyle &st = ImGui::GetStyle();
     theme::apply(st);  // (theme.h: buttons, popups, their dimming)
     st.Colors[ImGuiCol_Header] = ImVec4(0, 0, 0, 0);
@@ -1513,12 +1626,14 @@ extern "C" void launcher_run(const char *root) {
     st.Colors[ImGuiCol_HeaderActive] = ImVec4(1, 1, 1, 0.14f);
     st.Colors[ImGuiCol_NavCursor] = theme::accent;
     st.FrameRounding = st.WindowRounding = 10;
+    static ImGuiStyle style_game;  // (Settings: the in-game menu's look; the other pages: clean::apply over it, per frame)
+    style_game = st;
     ImGui_ImplSDL3_InitForVulkan(win);
     vk_imgui_backend_init();
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_Manual, NULL, 0);  // (controllers: launcher_pad_event)
     launcher_pad_open_all();
     io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
-    reluxe::start();
+    glow_load();
 
     update_cleanup();               // (an update's old program files: runtime/update.c)
     // a newer release: the UPDATE item (not in screenshot tests, unless they pretend an older version)
@@ -1531,7 +1646,7 @@ extern "C" void launcher_run(const char *root) {
     check_titles();
     g_fade_t0 = g_close_t0 = -1;
     for (int i = 0; i < TITLE_COUNT; i++)
-        if (g_has_files[i]) reluxe::load_ground(i), rt_note_copy();
+        if (g_has_files[i]) rt_note_copy();
     Page page = MAIN;
     if (was_package && !status().empty())
         set_job("Game packages can't be used anymore", true, "Reluxe takes the game's extracted exefs and romfs "
@@ -1636,7 +1751,6 @@ extern "C" void launcher_run(const char *root) {
         static bool was_busy;
         if (was_busy && !busy) {
             check_title();
-            if (g_has_files[title_index()]) reluxe::load_ground(title_index());
             if (status().empty()) page = MAIN;
             for (int i = 0; i < TITLE_COUNT && status().empty() && !cut_short; i++)  // (after an update: the next game's)
                 if (needs_update(i)) {
@@ -1648,7 +1762,6 @@ extern "C" void launcher_run(const char *root) {
                 }
         }
         was_busy = busy;
-        reluxe::upload();
 
         {
             // one frame per refresh of the window's display: the swapchain presents without waiting (mailbox, for the
@@ -1712,7 +1825,7 @@ extern "C" void launcher_run(const char *root) {
                 for (int i = 0; i < ntk; i++)
                     if (tk[i].at == tframe) {
                         if (tk[i].sc) key_ev(tk[i].sc, true), held_sc = tk[i].sc;
-                        else io.AddKeyEvent(tk[i].k, true), held = tk[i].k;
+                        else ImGui::SetNavCursorVisible(true), io.AddKeyEvent(tk[i].k, true), held = tk[i].k;  // (as a pad's: launcher_pad_event)
                     }
                 if (ntk > 0) io.BackendFlags |= ImGuiBackendFlags_HasGamepad;
                 // (test) LARECOMP_LAUNCHER_DROP=<frame>:<path>: that path dropped on the window at that frame
@@ -1724,13 +1837,18 @@ extern "C" void launcher_run(const char *root) {
                     SDL_PushEvent(&ev);
                 }
             }
+            {   // Settings: the in-game menu's look (theme.h); the start screen's own pages: clean_ui.h's
+                ImGuiStyle &cur = ImGui::GetStyle();
+                cur = style_game;
+                if (page != SETTINGS) clean::apply(cur, layout_scale(io.DisplaySize));
+            }
             ImGui::NewFrame();
 
             ImVec2 ds = io.DisplaySize;
-            float s = ds.y / 720.0f;  // layout scale (fonts are built for ~2x)
-            ImGui::GetIO().FontGlobalScale = s * 0.5f;
-            ImDrawList *bg = ImGui::GetBackgroundDrawList();
-            reluxe::backdrop(bg, ds, title_index());
+            float s = layout_scale(ds);  // layout scale: 1 at 1280 x 720
+            // (Settings: Baloo 2, built for ~2x; the start screen's pages: Inter, built at 48 px, read at 15)
+            ImGui::GetIO().FontGlobalScale = page == SETTINGS ? ds.y / 720.0f * 0.5f : s * (15.0f / 48.0f);
+            if (page != MAIN) clean_backdrop(ImGui::GetBackgroundDrawList(), ds, ImVec2(0, 0), 0);
             float open = fade_open();
             if (open < 1) ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(0, 0, 0, (int)(255 * (1 - open))));
             bool closing = g_close_t0 >= 0;
@@ -1744,6 +1862,8 @@ extern "C" void launcher_run(const char *root) {
             ImGui::PopStyleVar();
             ImGui::SetScrollX(0);  // (the start screen never scrolls: a stray nav move mustn't shift it)
             ImGui::SetScrollY(0);
+            bool inter = page != SETTINGS && clean::f_regular;
+            if (inter) ImGui::PushFont(clean::f_regular);
             // typing in a text field / the on-screen keyboard (osk.h): B / Esc are for it, not "back" (from the frame
             // before too, so the Esc that ends the typing doesn't also leave the page)
             static bool typed_before;
@@ -1757,66 +1877,101 @@ extern "C" void launcher_run(const char *root) {
                 // (an update installing: the panel in front has the input; fading out into a game: nothing more to choose)
                 ImGui::BeginDisabled(updating || closing);
                 ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
-                reluxe::logo(ImGui::GetWindowDrawList(), ImVec2(ds.x * 0.5f, 142 * s), 138 * s);
+                ImDrawList *dl = ImGui::GetWindowDrawList();
                 static bool focused_once;
                 bool to_game = !focused_once || g_sync_closed || g_refocus == SETUP;
                 focused_once = true, g_sync_closed = false;
-                float gap = fminf(330 * s, ds.x / (TITLE_COUNT + 0.4f)), r = 98 * s;
-                int was = title_index(), chosen = -1;
-                for (int i = 0; i < TITLE_COUNT; i++) {
-                    bool hot = false, mine = busy && i == was;
-                    ImVec2 c(ds.x * 0.5f + (i - (TITLE_COUNT - 1) * 0.5f) * gap, 372 * s);
-                    if (game_item(i, c, r, s, to_game && i == was, mine, &hot)) chosen = i;
-                    if (hot && i != title_index() && !busy) pick_title(i);  // (the one the cursor is on: its ground behind)
+                int ti = title_index();
+                const std::string stt = status();
+                bool ready = stt.empty();
+                hero_load((int)(168 * s));
+
+                // the top bar: Reluxe's icon and name; on the right a newer release, Discord, Buy Me a Coffee, Settings
+                // and Quit (round buttons, their names under them as the cursor comes)
+                brand(dl, ImVec2(28 * s, 21 * s), s);
+                float bz = 36 * s, by = 18 * s, bx = ds.x - 28 * s - bz;
+                bool quit = clean::icon_button("quit", clean::I_CLOSE, ImVec2(bx, by), bz, s, "Quit");
+                bx -= bz + 10 * s;
+                if (g_refocus == SETTINGS) ImGui::SetKeyboardFocusHere(), g_refocus = MAIN;  // (back from Settings: on it)
+                bool settings = clean::icon_button("settings", clean::I_GEAR, ImVec2(bx, by), bz, s, "Settings");
+                bx -= bz + 10 * s;
+                bool coffee = clean::icon_button("coffee", clean::I_HEART, ImVec2(bx, by), bz, s, "Buy Me a Coffee");
+                bool discord = false;
+                if (*DISCORD_INVITE) bx -= bz + 10 * s, discord = clean::icon_button("discord", clean::I_CHAT, ImVec2(bx, by), bz, s, "Discord");
+                bool upd_item = upd_s == UPD_AVAILABLE || (upd_s == UPD_FAILED && upd.tag[0]);  // (a newer release: issue #36)
+                if (upd_item) {
+                    std::string l = std::string("Update to ") + (upd.tag[0] == 'v' ? upd.tag + 1 : upd.tag);
+                    float w = clean::measure(clean::f_semibold, 14 * s, l.c_str()).x + 54 * s;
+                    bx -= w + 14 * s;
+                    if (clean::button("update", l.c_str(), ImVec2(bx, by), ImVec2(w, bz), clean::SECONDARY, s, clean::I_DOWNLOAD, true, 14 * s) ||
+                        g_update_test)
+                        ImGui::OpenPopup("##update"), g_update_test = false;
                 }
+
+                // the middle: the picture, the game's name, what's next, and the button for it
+                std::string sub, btn;
+                clean::Icon bic = clean::I_PLAY;
+                if (busy) sub = "Setting up the game...", btn = "Show progress", bic = clean::I_NONE;
+                else if (ready) sub = std::string("Recompiled from your own copy (Nintendo Switch, version ") + title_now()->version + ").", btn = "Play";
+                else if (stt == FILES_INCOMPLETE)
+                    sub = "Some of the game's files are missing from Reluxe's copy: choose your game files again.", btn = "Set up", bic = clean::I_DOWNLOAD;
+                else if (g_has_files[ti])
+                    sub = "This version of Reluxe builds the game code again from your game files, once. Your saves stay.",
+                    btn = "Update the game", bic = clean::I_DOWNLOAD;
+                else
+                    sub = "Reluxe turns your own copy of " + std::string(title_now()->name) + " into a PC game. Setting it "
+                          "up takes a few minutes, once.", btn = "Set up", bic = clean::I_DOWNLOAD;
+                float hz = 168 * s, hs = 30 * s, ss = 15 * s, bw = 240 * s, bh = 52 * s, wrap = fminf(540 * s, ds.x - 96 * s);
+                ImVec2 subz = clean::measure(clean::f_regular, ss, sub.c_str(), wrap);
+                float total = hz + 30 * s + hs * 1.25f + 10 * s + subz.y + 30 * s + bh + 14 * s + 30 * s;
+                float top = 70 * s, bottom = ds.y - 44 * s, cx = ds.x * 0.5f;
+                float y = top + fmaxf(0, (bottom - top - total) * 0.5f);
+                clean_backdrop(ImGui::GetBackgroundDrawList(), ds, ImVec2(cx, y + hz * 0.5f), hz * 1.7f);
+                if (g_hero_tex) dl->AddImage((ImTextureID)g_hero_tex, ImVec2(cx - hz * 0.5f, y), ImVec2(cx + hz * 0.5f, y + hz));
+                y += hz + 30 * s;
+                clean::text_centered(dl, clean::f_bold, hs, cx, y, clean::u32(clean::text), title_now()->name);
+                y += hs * 1.25f + 10 * s;
+                clean::text_centered(dl, clean::f_regular, ss, cx, y, clean::u32(clean::text_dim), sub.c_str(), wrap);
+                y += subz.y + 30 * s;
+                if (to_game) ImGui::SetKeyboardFocusHere();
                 if (to_game && g_refocus == SETUP) g_refocus = MAIN;
-                if (chosen >= 0 && !busy) {
-                    pick_title(chosen);
-                    if (status().empty()) {  // ready. The first time ever: how to reach our menu, then the game
+                bool go = clean::button("main", btn.c_str(), ImVec2(cx - bw * 0.5f, y), ImVec2(bw, bh), clean::PRIMARY, s, bic, true, 17 * s);
+                y += bh + 14 * s;
+                bool files = false;
+                if (ready && !busy) {  // (Reluxe's copy of the game files: how much room, Delete)
+                    const char *l = "Game files";
+                    float w = clean::measure(clean::f_semibold, 13.5f * s, l).x + 48 * s;
+                    files = clean::button("files", l, ImVec2(cx - w * 0.5f, y), ImVec2(w, 30 * s), clean::GHOST, s, clean::I_FOLDER, true, 13.5f * s);
+                }
+                if (go && busy) page = SETUP;
+                else if (go) {
+                    if (ready) {  // the first time ever: how to reach our menu, then the game
                         if (!g_settings.menu_tip_seen) ImGui::OpenPopup("##menutip");
                         else play = true;
-                    } else if (g_has_files[chosen]) {  // (its files are there: only the game code to build)
+                    } else if (g_has_files[ti]) {  // (its files are there: only the game code to build)
                         g_src.clear(), g_busy = true, page = SETUP;
                         pthread_t th;
                         pthread_create(&th, NULL, extract_thread, NULL), pthread_detach(th);
                     } else {
                         g_src.clear(), g_job.clear(), g_job_hint.clear(), g_job_failed = false, page = SETUP;
-                        if (status() == FILES_INCOMPLETE) set_failure(FAIL_MISSING, g_short[chosen]);
+                        if (stt == FILES_INCOMPLETE) set_failure(FAIL_MISSING, g_short[ti]);
                     }
                 }
+                if (files) page = SETUP;
                 if (g_tip_test) ImGui::OpenPopup("##menutip"), g_tip_test = false;
                 if (menu_tip(s)) play = true;
-
-                // the row along the bottom
-                bool upd_item = upd_s == UPD_AVAILABLE || (upd_s == UPD_FAILED && upd.tag[0]);  // (a newer release: issue #36)
-                std::string upd_l = std::string("Update to ") + (upd.tag[0] == 'v' ? upd.tag + 1 : upd.tag);
-                enum { P_UPDATE, P_SETTINGS, P_DISCORD, P_COFFEE, P_QUIT, P_N };
-                const char *label[P_N] = {upd_item ? upd_l.c_str() : NULL, "Settings", *DISCORD_INVITE ? "Discord" : NULL,
-                                          "Buy Me a Coffee", "Quit"};
-                float ps = 22 * s, pg = 18 * s, total = -pg;
-                for (const char *l : label) if (l) total += pill_w(l, ps) + pg;
-                float x = (ds.x - total) * 0.5f;
-                for (int i = 0; i < P_N; i++) {
-                    if (!label[i]) continue;
-                    float w = pill_w(label[i], ps);
-                    bool hit = pill_item(label[i], ImVec2(x, 624 * s), w, ps, s, i == P_SETTINGS && g_refocus == SETTINGS);
-                    if (i == P_SETTINGS && g_refocus == SETTINGS) g_refocus = MAIN;  // (back from Settings: it stays selected)
-                    x += w + pg;
-                    if (i == P_UPDATE && (hit || g_update_test)) ImGui::OpenPopup("##update"), g_update_test = false;
-                    if (!hit) continue;
-                    if (i == P_SETTINGS) {
-                        static bool opened;
-                        menu_tabs_focus(!opened);  // (first time this session: Prelaunch; later: the selected tab)
-                        opened = true;
-                        page = SETTINGS;
-                    } else if (i == P_DISCORD) {  // (the project's server, as the README links it: chat and news)
-                        fprintf(stderr, "[launcher] opening the Discord invite\n");
-                        SDL_OpenURL(DISCORD_INVITE);
-                    } else if (i == P_COFFEE) {  // (supporting the project, as the README's badge links it)
-                        fprintf(stderr, "[launcher] opening Buy Me a Coffee\n");
-                        SDL_OpenURL(SUPPORT_URL);
-                    } else if (i == P_QUIT) exit(0);
-                }
+                if (settings) {
+                    static bool opened;
+                    menu_tabs_focus(!opened);  // (first time this session: Prelaunch; later: the selected tab)
+                    opened = true;
+                    page = SETTINGS;
+                } else if (discord) {  // (the project's server, as the README links it: chat and news)
+                    fprintf(stderr, "[launcher] opening the Discord invite\n");
+                    SDL_OpenURL(DISCORD_INVITE);
+                } else if (coffee) {  // (supporting the project, as the README's badge links it)
+                    fprintf(stderr, "[launcher] opening Buy Me a Coffee\n");
+                    SDL_OpenURL(SUPPORT_URL);
+                } else if (quit) exit(0);
                 {   // (an install that failed: the dialog again, saying so)
                     static int was_upd = UPD_IDLE;
                     if (upd_s == UPD_FAILED && (was_upd == UPD_DOWNLOADING || was_upd == UPD_INSTALLING)) ImGui::OpenPopup("##update");
@@ -1857,112 +2012,103 @@ extern "C" void launcher_run(const char *root) {
                     page = MAIN, g_refocus = SETTINGS;
                 }
             } else {
-                // SETUP: the game files, in a window like Settings (option rows: runtime/ui/option_rows.h) - choose the
-                // folder with the game files, set up; once set up, delete. Each row's explanation on the right.
-                float sc = ds.y / 1080.0f, w = fminf(ds.x * 0.9f, 1500 * sc), h = ds.y - 2 * 18 * sc;
-                ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ds.x,
-                                                          ImGui::GetWindowPos().y + ds.y), IM_COL32(0, 0, 0, 110));
-                ImVec2 wp = ImGui::GetWindowPos();
-                ImGui::SetCursorScreenPos(ImVec2(wp.x + (ds.x - w) * 0.5f, wp.y + (ds.y - h) * 0.5f));
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));  // (menu_window_header draws the panel)
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28 * sc, 24 * sc));
-                ImGui::BeginChild("##setup", ImVec2(w, h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NavFlattened);
-                ImGui::PopStyleVar();
-                ImGui::PopStyleColor();
-                ImGui::PushFont(g_font_small);
-                // Settings' card, title and close X (B / Esc too; not while setting up: the progress panel is in front)
-                std::string head = std::string(title_now()->port) + " - Game files";
-                bool back = menu_window_header(sc, g_font_menu, head.c_str()) && !busy;
-                ImGui::Spacing();
-
+                // SETUP: the game files (clean_ui.h's look, as Longshot's "Your game files"). Until they're set up: where
+                // they are - a folder, a .nup package or a typed path - and Set up; set up: the room they take and
+                // Delete. Setting up: the progress in front (progress_panel, below).
+                ImDrawList *dl = ImGui::GetWindowDrawList();
+                hero_load((int)(30 * s));
                 pthread_mutex_lock(&g_lock);
                 std::string src = g_src, job = g_job, job_hint = g_job_hint;
                 bool failed = g_job_failed;
                 pthread_mutex_unlock(&g_lock);
-                bool ready = status().empty() && !busy;  // (set up: the window offers to delete them)
+                bool ready = status().empty() && !busy;  // (set up: the page offers to delete them)
                 static double files_gb = -1;
-                // chosen: "Selected" with a green check (long paths ran over the label); the path is in the
-                // explanation, and choosing again opens the picker again
-                std::string src_v = src.empty() ? "Choose..." : "Selected";
-                auto check_left_of_value = [&](const std::string &v) {
-                    if (v != "Selected") return;
-                    ImVec2 rb = ImGui::GetItemRectMax(), ra = ImGui::GetItemRectMin();
-                    float fs = ImGui::GetFontSize(), vw = ImGui::CalcTextSize(v.c_str()).x;
-                    float x = rb.x - 16 * sc - vw - fs * 0.95f, cy = (ra.y + rb.y) * 0.5f, u = fs * 0.62f;
-                    ImU32 g = IM_COL32(120, 220, 120, 255);
-                    ImDrawList *dl = ImGui::GetWindowDrawList();
-                    dl->AddLine(ImVec2(x, cy), ImVec2(x + u * 0.35f, cy + u * 0.35f), g, fs * 0.11f);
-                    dl->AddLine(ImVec2(x + u * 0.35f, cy + u * 0.35f), ImVec2(x + u, cy - u * 0.4f), g, fs * 0.11f);
-                };
                 bool src_pkg = !src.empty() && !is_dir(src);  // (a package chosen, not a folder)
-                const std::string game = std::string(title_now()->name) + " for Nintendo Switch, version " + title_now()->version;
-                std::string src_d = "The folder with your own game folders (exefs/romfs) of " + game + ". The game isn't "
-                                    "included with Reluxe.";
-                std::string pkg_d = "Or your own game package (.nup) of " + game + ": the game files are unpacked from it.";
-                if (!src.empty()) (src_pkg ? pkg_d : src_d) += "\n\nChosen: " + src;
-                // the step that's running / its result, under the rows and in the Set up row's explanation
-                const std::string &job_line = job;
-                std::string ex_d = "Copies the game files Reluxe needs and recompiles the game from them. This only "
-                                   "needs to be done once and may take a while. Your own files aren't changed.";
-                if (src.empty() && !g_earlier.empty())
-                    ex_d = "Uses the game files of your earlier copy of Reluxe, in " + g_earlier + " (that copy stays "
-                           "as it is), and brings over its saves and settings.";
-                else if (src.empty() && status() == FILES_INCOMPLETE)
-                    ex_d = "Choose your game files folder above first: some of the game's files are missing from "
-                           "Reluxe's copy.";
-                else if (src.empty() && check_copied_files(g_root).empty())
-                    ex_d = "Recompiles the game for this version of Reluxe. Your game files and saves stay as they are.";
-                if (!job.empty()) ex_d += "\n\n" + job + (job_hint.empty() ? "" : ".\n" + job_hint);
+                const std::string game = std::string(title_now()->name) + " (Nintendo Switch, version " + title_now()->version + ")";
 
-                // the controller's cursor starts on the first row (not the X), a few frames while the window lays out
-                static int seen_frame = -10, focus_first;  // (not drawn last frame: the window has just opened)
+                // the top bar: the icon and name, setup's steps (until set up), a close button (B / Esc too)
+                brand(dl, ImVec2(28 * s, 21 * s), s);
+                float bz = 36 * s;
+                bool back = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, "Back", !busy);
+                if (!ready) stepper(dl, ds.x * 0.5f, 17 * s, busy ? 1 : 0, s);
+
+                // the controller's cursor starts on the first button, a few frames while the page lays out
+                static int seen_frame = -10, focus_first;  // (not drawn last frame: the page has just opened)
                 if (seen_frame != ImGui::GetFrameCount() - 1) focus_first = 4;
                 seen_frame = ImGui::GetFrameCount();
-                auto first_row = [&] {
-                    if (focus_first > 0 && focus_first--) ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
-                };
-                opt_begin("##files", sc);
-                static std::string src_before;  // (a new choice: the explanation shows it, "Chosen: ...")
-                if (src != src_before) src_before = src, opt_desc_refresh();
+                bool focus = focus_first > 0;
+                if (focus) focus_first--;
+
+                float W = fminf(ds.x - 112 * s, 820 * s), x0 = (ds.x - W) * 0.5f, y = 92 * s;
+                float hs = 26 * s, is = 14.5f * s;
                 if (!ready) {
-                    opt_section("Your copy of the game");
-                    if (busy) opt_disable_next();
-                    std::string folder_v = src_pkg ? "Choose..." : src_v, pkg_v = src_pkg ? src_v : "Choose...";
-                    if (opt_action("Game files folder", folder_v.c_str(), src_d.c_str(), true)) {
+                    clean::draw_text(dl, clean::f_bold, hs, ImVec2(x0, y), clean::u32(clean::text), "Your game files");
+                    y += hs * 1.3f;
+                    std::string intro = "Choose your own copy of " + game + ": the folder with its exefs and romfs, or its "
+                                        ".nup package. Reluxe reads it on this PC; the game isn't included with Reluxe.";
+                    clean::draw_text(dl, clean::f_regular, is, ImVec2(x0, y), clean::u32(clean::text_dim), intro.c_str(), W);
+                    y += clean::measure(clean::f_regular, is, intro.c_str(), W).y + 22 * s;
+                    if (src.empty() && !g_earlier.empty()) {  // (an earlier copy of Reluxe: Set up takes its files)
+                        file_row("earlier", clean::I_CHECK, "Your earlier copy of Reluxe", "Set up uses its game files, "
+                                 "saves and settings (it stays as it is): " + g_earlier, true, "", ImVec2(x0, y), W, s, false, false, clean::GHOST);
+                        y += 68 * s + 10 * s;
+                    }
+                    bool folder_on = !src.empty() && !src_pkg;
+                    if (file_row("folder", clean::I_FOLDER, "Game files folder",
+                                 folder_on ? src : std::string("The folder with the game's exefs and romfs folders (or either one)"),
+                                 folder_on, folder_on ? "Change" : "Choose", ImVec2(x0, y), W, s, !busy, focus)) {
                         fprintf(stderr, "[launcher] the folder picker asked for\n");
                         SDL_ShowOpenFolderDialog(picked, NULL, win, NULL, false);
                     }
-                    check_left_of_value(folder_v);
-                    first_row();
-                    if (busy) opt_disable_next();
+                    y += 68 * s + 10 * s;
                     static const SDL_DialogFileFilter nup_filter[] = {{"Switch game package (.nup)", "nup"}};
-                    if (opt_action("Game package (.nup)", pkg_v.c_str(), pkg_d.c_str(), true)) {
+                    if (file_row("package", clean::I_BOX, "Game package (.nup)", src_pkg ? src : std::string("Or your .nup "
+                                 "package of the game: the game files are unpacked from it"), src_pkg, src_pkg ? "Change" : "Choose",
+                                 ImVec2(x0, y), W, s, !busy, false)) {
                         fprintf(stderr, "[launcher] the .nup file picker asked for\n");
                         SDL_ShowOpenFileDialog(picked, NULL, win, nup_filter, 1, NULL, false);
                     }
-                    check_left_of_value(pkg_v);
-                    // the path typed in instead (issue #4: a desktop where no picker opens; a Steam Deck in Game Mode,
-                    // with the on-screen keyboard), cleared once it's taken
-                    static char typed[1024];
-                    std::string typed_d = "Or type the path of the game files folder (the one with exefs and romfs) or of "
-                                          "the .nup package, then Enter. Dragging the folder or package onto this window "
-                                          "works too.";
-                    if (!src.empty()) typed_d += "\n\nChosen: " + src;
-                    if (busy) opt_disable_next();
-                    if (opt_text("Or type its path", typed, sizeof typed, "Type...", typed_d.c_str()) &&
-                        use_typed_source(typed, "typed in"))
-                        typed[0] = 0;
-                    opt_section("Set up");
-                    if (busy) opt_disable_next();
-                    if (opt_toggle("Use all processor cores", &g_settings.setup_all_cores, true,
-                                   "Recompiles on every core of your processor, so setup finishes sooner.\n\nTurn it off "
-                                   "if setup fails, or your PC freezes or restarts during it: half the cores, slower but "
-                                   "easier on the processor."))
-                        settings_save();
-                    if (busy || (src.empty() && g_earlier.empty() &&
-                                 (!check_copied_files(g_root).empty() || status() == FILES_INCOMPLETE)))
-                        opt_disable_next();
-                    if (opt_action("Set up game files", busy ? "Working..." : "", ex_d.c_str(), true)) {
+                    y += 68 * s + 10 * s;
+                    {   // the path typed in instead (issue #4: a desktop where no picker opens; a Steam Deck in Game Mode,
+                        // with the on-screen keyboard), cleared once it's taken
+                        static char typed[1024];
+                        float h = 60 * s, lx = x0 + 20 * s;
+                        clean::card(dl, ImVec2(x0, y), ImVec2(x0 + W, y + h), s);
+                        ImVec2 lz = clean::measure(clean::f_semibold, 15 * s, "Or type its path");
+                        clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(lx, y + (h - lz.y) * 0.5f), clean::u32(clean::text), "Or type its path");
+                        float fx = lx + lz.x + 24 * s, fh = 15 * s + 18 * s;
+                        ImGui::SetCursorScreenPos(ImVec2(fx, y + (h - fh) * 0.5f));
+                        ImGui::SetNextItemWidth(x0 + W - 20 * s - fx);
+                        if (busy) ImGui::BeginDisabled();
+                        if (ui_input_text("##typed", typed, sizeof typed, ImGuiInputTextFlags_EnterReturnsTrue,
+                                          "The folder or the .nup file, then Enter", "Game files path") &&
+                            use_typed_source(typed, "typed in"))
+                            typed[0] = 0;
+                        if (busy) ImGui::EndDisabled();
+                        y += h + 18 * s;
+                    }
+                    {   // all the processor's cores, or half
+                        bool all = g_settings.setup_all_cores;
+                        if (clean::toggle("cores", ImVec2(x0, y + 1 * s), &all, s, !busy)) g_settings.setup_all_cores = all, settings_save();
+                        float tx = x0 + 56 * s, tw = W - 56 * s;
+                        clean::draw_text(dl, clean::f_semibold, 14.5f * s, ImVec2(tx, y), clean::u32(clean::text), "Use all processor cores");
+                        const char *d = "Sets up sooner. Turn it off if setup fails, or your PC freezes or restarts during it: "
+                                        "half the cores, slower but easier on the processor.";
+                        clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(tx, y + 21 * s), clean::u32(clean::text_dim), d, tw);
+                        y += 21 * s + clean::measure(clean::f_regular, 13 * s, d, tw).y + 20 * s;
+                    }
+                    if (!job.empty() && !busy) y = job_card(dl, ImVec2(x0, y), W, s, job, job_hint, failed);
+                    // along the bottom: a hint, Back and Set up
+                    float fy = ds.y - 74 * s, bw = 140 * s, bh = 44 * s;
+                    bool can = !busy && !(src.empty() && g_earlier.empty() &&
+                                          (!check_copied_files(g_root).empty() || status() == FILES_INCOMPLETE));
+                    clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(x0, fy + 13 * s), clean::u32(clean::text_faint),
+                                "Dropping the folder or the .nup file on this window works too.");
+                    if (clean::button("back", "Back", ImVec2(x0 + W - bw * 1.8f - 12 * s, fy), ImVec2(bw * 0.8f, bh), clean::SECONDARY, s,
+                                      clean::I_NONE, !busy))
+                        back = true;
+                    if (clean::button("setup", busy ? "Working..." : "Set up", ImVec2(x0 + W - bw, fy), ImVec2(bw, bh), clean::PRIMARY, s,
+                                      clean::I_DOWNLOAD, can)) {
                         pthread_mutex_lock(&g_lock);
                         g_busy = true;
                         pthread_mutex_unlock(&g_lock);
@@ -1972,20 +2118,38 @@ extern "C" void launcher_run(const char *root) {
                     }
                     files_gb = -1;  // (re-measured after a setup)
                 } else {
-                    // DELETE: frees Reluxe's copy (runtime/paths.c removes only what the setup made, only inside
-                    // the data root). Saves, settings and the user's own files stay.
+                    // DELETE: frees Reluxe's copy (runtime/paths.c removes only what the setup made, only inside the
+                    // data root). Saves, settings and the user's own files stay.
                     if (files_gb < 0) files_gb = rt_game_files_size(g_root.c_str()) / 1e9;
-                    char gb[32];
-                    snprintf(gb, sizeof gb, "%.1f GB", files_gb);
-                    opt_section("Game files");
+                    char gb[64];
+                    snprintf(gb, sizeof gb, "%.1f GB on this PC", files_gb);
+                    clean::draw_text(dl, clean::f_bold, hs, ImVec2(x0, y), clean::u32(clean::text), "Game files");
+                    y += hs * 1.3f;
+                    const char *intro = "Reluxe's copy of the game files, and the game code built from them for this PC. "
+                                        "Your saves and settings are kept apart.";
+                    clean::draw_text(dl, clean::f_regular, is, ImVec2(x0, y), clean::u32(clean::text_dim), intro, W);
+                    y += clean::measure(clean::f_regular, is, intro, W).y + 22 * s;
                     if (!g_confirm_delete) {
-                        if (opt_action("Delete game files", gb, "Frees the space Reluxe's copy of the game files takes. "
-                                       "Saves and settings are kept, and your own game files aren't touched: you can "
-                                       "set the game files up again from them.", true))
+                        if (file_row("delete", clean::I_FOLDER, "Reluxe's copy of the game files", gb, false, "Delete",
+                                     ImVec2(x0, y), W, s, true, focus, clean::DANGER))
                             g_confirm_delete = true;
-                        first_row();
+                        y += 68 * s + 14 * s;
                     } else {
-                        if (opt_action("Yes, delete them", gb, "Deletes the extracted game files now.", true)) {
+                        float h = 96 * s, in = 20 * s, bw = 120 * s, bh = 38 * s;
+                        ImVec2 a(x0, y), b(x0 + W, y + h);
+                        clean::card(dl, a, b, s, clean::surface, clean::mix(clean::border, clean::bad, 0.6f));
+                        clean::icon(dl, clean::I_WARN, ImVec2(a.x + in + 11 * s, a.y + in + 10 * s), 22 * s, clean::u32(clean::bad));
+                        float tx = a.x + in + 36 * s, tw = b.x - in - bw * 2 - 22 * s - tx;
+                        clean::draw_text(dl, clean::f_semibold, 15 * s, ImVec2(tx, a.y + in), clean::u32(clean::text), "Delete the game files?");
+                        clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(tx, a.y + in + 22 * s), clean::u32(clean::text_dim),
+                                    "Saves and settings stay, and your own game files aren't touched: you can set the game up "
+                                    "again from them.", tw);
+                        if (clean::button("cancel", "Cancel", ImVec2(b.x - in - bw * 2 - 10 * s, a.y + (h - bh) * 0.5f), ImVec2(bw, bh),
+                                          clean::SECONDARY, s))
+                            g_confirm_delete = false;
+                        if (focus) ImGui::SetKeyboardFocusHere();
+                        if (clean::button("yes", "Delete", ImVec2(b.x - in - bw, a.y + (h - bh) * 0.5f), ImVec2(bw, bh), clean::DANGER_SOLID, s,
+                                          clean::I_TRASH)) {
                             bool ok = rt_remove_game_files(g_root.c_str());
                             check_title();
                             if (ok) set_job("Game files deleted.");
@@ -1993,26 +2157,18 @@ extern "C" void launcher_run(const char *root) {
                                          "so they were left alone.");
                             g_confirm_delete = false, files_gb = -1;
                         }
-                        if (opt_action("Cancel", "", "Keeps the game files.", true)) g_confirm_delete = false;
+                        y += h + 14 * s;
                     }
+                    if (!job.empty()) y = job_card(dl, ImVec2(x0, y), W, s, job, job_hint, failed);
+                    float bw = 140 * s, bh = 44 * s;
+                    if (clean::button("done", "Done", ImVec2(x0 + W - bw, ds.y - 74 * s), ImVec2(bw, bh), clean::PRIMARY, s)) back = true;
                 }
-                if (!job_line.empty()) {  // the current step / result
-                    ImGui::Dummy(ImVec2(0, 14 * sc));
-                    ImGui::PushTextWrapPos(0);
-                    ImGui::TextColored(failed ? theme::bad : busy ? theme::accent : theme::good, "%s", job_line.c_str());
-                    if (failed && !job_hint.empty())  // (what to do next, in the rows' own text colour)
-                        ImGui::TextColored(ImVec4(0.86f, 0.85f, 0.80f, 1), "%s", job_hint.c_str());
-                    ImGui::PopTextWrapPos();
-                }
-                opt_end();
                 if (g_confirm_delete && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
                                          ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
                     g_confirm_delete = false;  // (B / Esc: back out of the question first)
                 else if (!busy && !typing && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
                                               ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
                     back = true;
-                ImGui::PopFont();
-                ImGui::EndChild();
                 if (back && !busy) {
                     settings_save();
                     g_confirm_delete = false;
@@ -2033,32 +2189,30 @@ extern "C" void launcher_run(const char *root) {
                     char line[200];
                     snprintf(line, sizeof line, "%s   %d%%", test_busy ? "Setting up the game files..." : job.c_str(),
                              (int)(f * 100));
-                    progress_panel(ds, sc, title, line, notes, recompiling || kind == SETUP_EARLIER ? 1 : 0, f);
+                    progress_panel(ds, s, title, line, notes, recompiling || kind == SETUP_EARLIER ? 1 : 0, f);
                 }
             }
 
-            // the version (lower right), and save sync when it's on (lower left) - not under the Settings / Game Files windows
+            // the version (lower right), and save sync when it's on (lower left) - on the main page
             if (page == MAIN) {
                 ImDrawList *dl = ImGui::GetWindowDrawList();
-                auto line = [&](ImVec2 p, float size, ImU32 col, const char *t) {
-                    dl->AddText(g_font_small, size, ImVec2(p.x + 1.5f * s, p.y + 1.5f * s), IM_COL32(0, 6, 10, 190), t);
-                    dl->AddText(g_font_small, size, p, col, t);
-                };
-                std::string ver = std::string("Reluxe ") + (&LARECOMP_VERSION[1]);
-                float vs = 17 * s;
-                ImVec2 vz = g_font_small->CalcTextSizeA(vs, FLT_MAX, 0, ver.c_str());
-                line(ImVec2(ds.x - 26 * s - vz.x, ds.y - 20 * s - vz.y), vs, theme::u32(theme::text_dim, 0.85f), ver.c_str());
+                float fs = 12.5f * s;
+                std::string ver = std::string("Reluxe ") + LARECOMP_VERSION;
+                ImVec2 vz = clean::measure(clean::f_regular, fs, ver.c_str());
+                float fy = ds.y - 24 * s - vz.y;
+                clean::draw_text(dl, clean::f_regular, fs, ImVec2(ds.x - 28 * s - vz.x, fy), clean::u32(clean::text_faint), ver.c_str());
                 RecompSavesStatus st;
                 recomp_saves_status(&st);  // (runtime/save_sync.c)
                 if (st.phase != RECOMP_SAVES_OFF) {
                     bool warn = st.phase == RECOMP_SAVES_CONFLICT || st.phase == RECOMP_SAVES_FAILED;
                     std::string t = std::string("Save sync: ") + sync_word(st);
-                    line(ImVec2(26 * s, ds.y - 20 * s - vz.y), vs, theme::u32(warn ? theme::warn : theme::text_dim, 0.85f), t.c_str());
+                    clean::draw_text(dl, clean::f_regular, fs, ImVec2(28 * s, fy), clean::u32(warn ? clean::warn : clean::text_faint), t.c_str());
                 }
             }
+            if (inter) ImGui::PopFont();
             ImGui::End();
             ImGui::PopStyleColor();
-            osk_draw(g_font_menu, s * 0.7f);  // (a text field activated with the controller)
+            osk_draw(g_font_menu, ds.y / 720.0f * 0.7f);  // (a text field activated with the controller)
             typed_before = ui_text_busy();
 
             // (no shaders to wait for: these games build every pipeline they list themselves as they start, runtime/hle/gvk.c)
@@ -2101,7 +2255,7 @@ extern "C" void launcher_run(const char *root) {
     g_ls_step.store(nullptr);
     g_settings.last_title = title_index();
     settings_save();
-    reluxe::finish();
+    hero_free();
     vk_imgui_backend_shutdown();
     ImGui_ImplSDL3_Shutdown();
     ImGui::DestroyContext(ctx);

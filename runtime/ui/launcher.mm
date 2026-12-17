@@ -25,6 +25,8 @@
 #include "osk.h"
 #include "theme.h"
 #include "clean_ui.h"
+#include "game_font.h"
+#include "menu_look.h"
 
 static clean::Fonts g_fonts;  // (Inter in the start screen's atlas: clean_ui.h load_fonts)
 #include "imgui_impl_vulkan.h"
@@ -40,6 +42,7 @@ extern "C" {
 #include "nup.h"
 #include "saveimport.h"
 #include "save_sync.h"
+#include "glyphs.h"
 #include "settings.h"
 #include "update.h"
 #include "input_bind.h"
@@ -57,6 +60,8 @@ bool vk_preload_progress(int *done, int *total);
 void vk_preload_seed_progress(int *done, int *total);  // (its first step: the shipped shader list's programs found)
 void vk_log_window_event(const SDL_Event *e, bool start_screen);  // ([window] lines)
 }
+static GameFonts g_game_fonts;  // (the game's MarioFont, for Settings: game_font.h)
+static int g_icons = ICONS_XBOX;  // the button names Settings shows: the device used last (glyphs.h ICONS_*)
 
 // ---- freeze watch: the start screen's loop says which step it's in, and a thread logs a [stall] line when one step
 // takes over 250 ms (which step, how long, and on Windows the main thread's stack), then how long it took once it
@@ -107,7 +112,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.2f"
+#define LARECOMP_VERSION "v0.0.2g"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -794,7 +799,8 @@ static ImFont *g_font_title, *g_font_menu, *g_font_small;
 enum Page { MAIN, SETTINGS, SETUP };  // SETTINGS: the in-game menu's tabs (runtime/ui/menu.mm)
 static int g_refocus = MAIN;  // back on the main page: select the item of the page we came from (controllers)
 
-void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, void (*prelaunch)(float));  // menu.mm
+// menu.mm: Reluxe's Settings, the whole screen in the menu's look; true when it should close
+bool menu_settings_screen(ImVec2 ds, bool in_game, void (*prelaunch)(float), int icons, ImFont *big, ImFont *small);
 bool menu_key_event(const SDL_Event *e, void (*emit)(ImGuiKey key, bool down, void *ctx), void *ctx);  // menu.mm
 void menu_tabs_focus(bool first_tab);
 extern int g_tab_request_ext;
@@ -807,13 +813,31 @@ extern "C" int g_start_screen;  // runtime/hle/game.c: the start screen is up (n
 static bool g_tip_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:tip)
 static bool g_update_test;  // (LARECOMP_LAUNCHER_SHOT=<frame>:update)
 static float layout_scale(ImVec2 ds) { return fminf(ds.y / 720.0f, ds.x / 1100.0f); }  // (1 at 1280 x 720)
-// A popup's heading (Inter Bold) and the room it takes
+// A popup's heading (Inter Bold; in Settings, the menu's yellow lettering) and the room it takes
 static void popup_heading(const char *t, float size) {
+    if (look::active) {
+        float px = 27 * look::k, wrap = ImGui::GetContentRegionAvail().x;
+        ImVec2 z = look::measure(px, t, wrap);
+        look::draw_text(ImGui::GetWindowDrawList(), px, ImGui::GetCursorScreenPos(), look::u32(look::yellow), t, wrap);
+        ImGui::Dummy(ImVec2(wrap, z.y + 6 * look::k));
+        return;
+    }
     ImVec2 p = ImGui::GetCursorScreenPos();
     float wrap = ImGui::GetContentRegionAvail().x;
     ImVec2 z = clean::measure(clean::f_bold, size, t, wrap);
     clean::draw_text(ImGui::GetWindowDrawList(), clean::f_bold, size, p, clean::u32(clean::text), t, wrap);
     ImGui::Dummy(ImVec2(wrap, z.y + size * 0.4f));
+}
+// A popup's button: the start screen's, or in Settings the menu's (red when it's the one that acts)
+static bool popup_button(const char *id, const char *label, ImVec2 size, clean::Kind kind, float s, clean::Icon ic = clean::I_NONE) {
+    if (!look::active) return clean::button(id, label, ImGui::GetCursorScreenPos(), size, kind, s, ic);
+    bool hot = kind == clean::PRIMARY || kind == clean::DANGER_SOLID;
+    if (hot) ImGui::PushStyleColor(ImGuiCol_Button, look::red), ImGui::PushStyleColor(ImGuiCol_ButtonHovered, look::red_dot);
+    ImGui::PushID(id);
+    bool r = ImGui::Button(label, size);
+    ImGui::PopID();
+    if (hot) ImGui::PopStyleColor(2);
+    return r;
 }
 static bool popup_begin(const char *id, float w, float s) {
     ImVec2 ds = ImGui::GetIO().DisplaySize;
@@ -955,6 +979,12 @@ static bool launcher_pad_event(const SDL_Event &e) {
         // the screen opens: shown first, so that A plays at once and the cursor's ring is there)
         if (k != ImGuiKey_None && e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) ImGui::SetNavCursorVisible(true);
         if (k != ImGuiKey_None) io.AddKeyEvent(k, e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN);
+        if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {  // (Settings names its buttons)
+            SDL_GamepadType t = SDL_GetGamepadTypeForID(e.gbutton.which);
+            g_icons = t == SDL_GAMEPAD_TYPE_PS3 || t == SDL_GAMEPAD_TYPE_PS4 || t == SDL_GAMEPAD_TYPE_PS5 ? ICONS_PLAYSTATION
+                    : t >= SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO && t <= SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR ? ICONS_SWITCH
+                    : ICONS_XBOX;
+        }
         return true;
     }
     case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
@@ -1282,7 +1312,7 @@ static void sync_popup(float s) {
 }
 
 // Settings > Prelaunch (the start screen's only): Reluxe's copy of the game files, the saves, save sync, updates, about -
-// big blocks as the other pages (option_rows.h, opt_set_clean)
+// rows as the other pages (option_rows.h)
 static void prelaunch_tab(float sc) {
     opt_begin("##prelaunch", sc);
     opt_section("Game files");  // (the game picked on the main page)
@@ -1320,9 +1350,9 @@ static void prelaunch_tab(float sc) {
             float bw = 130 * s, bh = 42 * s, gap = 10 * s;
             ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 28 * s - bw * 2 - gap);
             if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();  // (Cancel: a stray A press deletes nothing)
-            bool cancel = clean::button("cancel", "Cancel", ImGui::GetCursorScreenPos(), ImVec2(bw, bh), clean::SECONDARY, s);
+            bool cancel = popup_button("cancel", "Cancel", ImVec2(bw, bh), clean::SECONDARY, s);
             ImGui::SameLine(0, gap);
-            if (clean::button("delete", "Delete", ImGui::GetCursorScreenPos(), ImVec2(bw, bh), clean::DANGER_SOLID, s, clean::I_TRASH)) {
+            if (popup_button("delete", "Delete", ImVec2(bw, bh), clean::DANGER_SOLID, s, clean::I_TRASH)) {
                 bool ok = rt_remove_game_files(g_root.c_str());  // (runtime/paths.c: only what the extraction made)
                 set_job(ok ? "Game files deleted." : "Could not delete the game files (not in Reluxe's data folder?).", !ok);
                 g_files_deleted = true, gb = -1;
@@ -1598,6 +1628,12 @@ extern "C" void launcher_run(const char *root) {
     g_fonts = clean::load_fonts(io.Fonts);  // (clean_ui.h; set again each frame: the in-game menu has its own)
     clean::use(g_fonts);
     if (!clean::f_regular) fprintf(stderr, "[launcher] Inter not found: ImGui's own font instead\n");
+    {   // Settings' lettering: the game's own MarioFont from its files once it's set up (game_font.h; last: it builds the
+        // atlas)
+        bool abs = !g_root.empty() && (g_root[0] == '/' || (g_root.size() > 1 && g_root[1] == ':'));
+        std::string romfs = (abs ? g_root : std::string(rt_data_root()) + "/" + g_root) + "/romfs";
+        g_game_fonts = game_fonts_load(io.Fonts, romfs.c_str());
+    }
     ImGuiStyle &st = ImGui::GetStyle();
     theme::apply(st);  // (theme.h: buttons, popups, their dimming)
     st.Colors[ImGuiCol_Header] = ImVec4(0, 0, 0, 0);
@@ -1709,6 +1745,7 @@ extern "C" void launcher_run(const char *root) {
             // the keyboard's menu keys as bound (Space accepts, Left Alt goes back: menu.mm), not while typing
             if (!io.WantTextInput && menu_key_event(&e, [](ImGuiKey k, bool down, void *) { ImGui::GetIO().AddKeyEvent(k, down); }, NULL))
                 continue;
+            if (e.type == SDL_EVENT_KEY_DOWN) g_icons = ICONS_KEYBOARD;
             if (!launcher_pad_event(e)) ImGui_ImplSDL3_ProcessEvent(&e);
             if (e.type == SDL_EVENT_QUIT) exit(0);
             // a folder or .nup package dropped on the window while the game files aren't set up: chosen as if picked
@@ -1962,37 +1999,9 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::PopStyleVar();
                 ImGui::EndDisabled();
             } else if (page == SETTINGS) {
-                // the in-game menu's tabs (runtime/ui/menu.mm) across the whole window in the start screen's look
-                // (option_rows.h opt_set_clean): along the top Reluxe / Settings and a close button (B / Esc too), the
-                // tabs as pills under it (LB / RB), each page's settings as big blocks across the window
-                float sc = ds.y / 1080.0f;
-                ImDrawList *dl = ImGui::GetWindowDrawList();
-                hero_load((int)(30 * s));
-                brand(dl, ImVec2(28 * s, 21 * s), s);
-                {
-                    ImVec2 nz = clean::measure(clean::f_bold, 17 * s, "Reluxe");
-                    clean::draw_text(dl, clean::f_regular, 17 * s, ImVec2(28 * s + 30 * s + 10 * s + nz.x + 12 * s, 21 * s + (30 * s - nz.y) * 0.5f),
-                                     clean::u32(clean::text_faint), "/   Settings");
-                }
-                float bz = 36 * s;
-                bool back = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, "Back");
-                float W = fminf(ds.x - 56 * s, 1500 * s), x0 = (ds.x - W) * 0.5f, y0 = 70 * s;
-                ImGui::SetCursorScreenPos(ImVec2(x0, y0));
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-                ImGui::BeginChild("##settings", ImVec2(W, ds.y - y0 - 10 * s), ImGuiChildFlags_None,
-                                  ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-                ImGui::PopStyleVar();
-                bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);  // (before the pages run, like the menu)
-                opt_set_clean(true);
-                menu_tabs_draw(sc, clean::font(clean::f_regular), clean::font(clean::f_bold), false, prelaunch_tab);
-                opt_set_clean(false);
-                int cap_dev;
-                bind_capture_active(&cap_dev, NULL, NULL);
-                if (!popup && !typing && cap_dev < 0 && !opt_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-                    (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-                    back = true;
-                ImGui::EndChild();
-                if (back) {
+                // Reluxe's Settings (runtime/ui/menu.mm), as in the game: the whole window in the menu's look - the red
+                // tab bar (LB / RB), the pages' rows, the buttons along the bottom; B / Esc or Close back here
+                if (menu_settings_screen(ds, false, prelaunch_tab, g_icons, g_game_fonts.big, g_game_fonts.small)) {
                     bind_capture_cancel();
                     settings_save();
                     page = MAIN, g_refocus = SETTINGS;

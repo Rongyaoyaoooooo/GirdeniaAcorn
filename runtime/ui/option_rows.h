@@ -1,6 +1,7 @@
-// Settings pages in two panes (runtime/ui/option_rows.mm): option rows on the left - an uppercase label, the value on
-// the right (brighter when it isn't the default) - and the selected (controller) or hovered (mouse) row's description on
-// the right, instead of tooltips. A / click changes a row (toggle / next value), left / right step it.
+// Settings pages in two panes (runtime/ui/option_rows.mm, in the menu's look: menu_look.h): option rows on the left -
+// the name, and the value on the row's right part (yellow when it isn't the default) - and the selected (controller) or
+// hovered (mouse) row's explanation on a card at the right. A / click changes a row (a switch / the next value), left /
+// right step it.
 //
 //   opt_begin("##gameplay", scale);
 //   opt_section("Cutscenes");
@@ -42,13 +43,6 @@ void opt_desc_refresh(void);
 // rows after this sit one step in (+1) or back out (-1): options that belong to the row above
 void opt_indent(int step);
 void opt_end(void);
-// Reluxe's Settings, on the start screen (launcher.mm) and in the game (menu.mm menu_render), 2026-12-16: its pages as a
-// grid of big plain tiles across the window - a setting's name, its value or switch - and the selected one's explanation
-// in a bar under them, in clean_ui.h's look. Set around the pages (tabs_body).
-void opt_set_clean(bool on);
-bool opt_is_clean(void);
-// a tile's value being changed with left / right (or B just ended that): Settings' B / Esc mustn't go back
-bool opt_busy(void);
 // the next page's first row takes the controller's cursor (Down on the tab bar: ImGui's own pick across the nested
 // panes was unreliable - some tabs went to a row further down, some nowhere). Cleared by the next opt_begin / call.
 void opt_focus_first(bool on);

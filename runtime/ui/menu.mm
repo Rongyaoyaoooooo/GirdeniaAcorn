@@ -14,7 +14,8 @@
 #include "imgui.h"
 #include "option_rows.h"
 #include "theme.h"
-#include "clean_ui.h"
+#include "menu_look.h"
+#include "game_font.h"
 #include "imgui_internal.h"  // (NavCursorVisible)
 #include "osk.h"
 #include "imgui_impl_vulkan.h"
@@ -36,6 +37,8 @@ void controls_bindings_draw(float scale);  // controls_ui.mm
 #include "../discord.h"
 #include "../report.h"
 #include "../save_sync.h"
+#include "../glyphs.h"
+#include "../rt.h"
 
 }
 // (runtime/ui/achievements_ui.mm)
@@ -351,16 +354,16 @@ void menu_apply_window_requests(void *win) {
 static bool g_inited;
 static ImGuiContext *g_ctx;  // ours: the start screen (back to it after a reboot) has its own context
 static ImFont *g_font, *g_font_big;
-static clean::Fonts g_inter;  // (Inter in this context's atlas: the menu's words, clean_ui.h)
+static GameFonts g_gfonts;  // (the game's MarioFont in this context's atlas: the menu's words, game_font.h)
 static ImFont *g_menu_font, *g_menu_font_big;  // the menu window (Baloo 2); everything else keeps g_font
-static int g_tab, g_tab_request = -2;  // (-2: no request; -1 is the Prelaunch tab)
+static int g_tab = -99, g_tab_request = -2;  // (-2: no request; -1 is the Prelaunch tab; -99: none yet - the first)
 static int g_focus_tab = -99;  // put the nav cursor on this tab next frame (-100: the selected one; -99: none)
 static int g_focus_frames;
 
 // The start screen's Settings opening: the controller's cursor starts on the first tab the first time in a session,
 // later on the tab that's selected
 void menu_tabs_focus(bool first_tab) { g_focus_tab = first_tab ? -1 : -100, g_focus_frames = 0; }
-int g_tab_request_ext = -1;
+int g_tab_request_ext = -2;  // (-2: none)
 
 static void style_init(void) {
     ImGuiStyle &s = ImGui::GetStyle();
@@ -430,7 +433,7 @@ static void init(void) {
     if (!g_font) g_font = io.Fonts->AddFontDefault();
     if (!g_font_big) g_font_big = g_font;
     if (!g_menu_font || !g_menu_font_big) g_menu_font = g_font, g_menu_font_big = g_font_big;
-    g_inter = clean::load_fonts(io.Fonts);  // (Reluxe's menu in the start screen's look: menu_render)
+    g_gfonts = game_fonts_load(io.Fonts, g_romfs_dir);  // (last: it builds the atlas)
     style_init();
     vk_imgui_backend_init();
     g_inited = true;
@@ -455,7 +458,7 @@ static void drain_events(ImGuiIO &io) {
 
 // Section header in the big font.
 static void header(const char *t) {
-    if (opt_is_clean()) { opt_section(t); return; }  // (the start screen's Settings: a small gray heading)
+    if (!PRIME_OPTIONS) { opt_section(t); return; }  // (the menu's look: a yellow heading, menu_look.h)
     ImGui::PushFont(g_font_big);
     ImGui::TextColored(theme::heading, "%s", t);
     ImGui::PopFont();
@@ -2141,10 +2144,9 @@ static void tab_motion(bool in_game) {
     }
 }
 
-// The start screen's Settings (option_rows.h opt_set_clean): the Controls page as tiles - Language, each stick's dead
-// zone with the stick's live picture in its tile, the left stick's straight ahead - then the bindings and the menus'
-// keys; the selected tile's explanation in the bar under them
-static void tab_controls_clean(void) {
+// The Controls page as option rows (menu_look.h): Language, each stick's dead zone with the stick's live picture in its
+// row, the left stick's straight ahead - then the bindings and the menus' keys
+static void tab_controls_rows(void) {
     opt_begin("##controls", ImGui::GetFontSize() / 34);
     opt_section("System language");
     {
@@ -2166,29 +2168,29 @@ static void tab_controls_clean(void) {
                           "no longer moves anyone or the camera. Past it the stick counts up from zero, so full tilt is "
                           "still full. 5% to start with; raise it if the dot stays lit with the stick let go, lower it if "
                           "small moves are lost. The picture shows the stick as it is now.";
-    float k = ImGui::GetFontSize() / 17;
+    float k = look::k;
     for (int i = 0; i < 2; i++) {
         int pct = (int)lroundf(g_settings.deadzone[i] * 100);
         if (opt_int(names[i], &pct, 0, (int)lroundf(DEADZONE_MAX * 100), 1, 5, "%d%%", dz_desc))
             g_settings.deadzone[i] = pct / 100.0f, settings_save();
-        // the stick's picture, at the tile's top right: its dead zone, the straight-ahead wedges, the stick now
+        // the stick's picture, left of the row's value: its dead zone, the straight-ahead wedges, the stick now
         ImVec2 b = ImGui::GetItemRectMax(), a = ImGui::GetItemRectMin();
-        float r = 24 * k, dz = g_settings.deadzone[i];
-        ImVec2 c(b.x - 18 * k - r - 8 * k, a.y + 18 * k + r - 4 * k);
+        float r = (b.y - a.y) * 0.40f, dz = g_settings.deadzone[i];
+        ImVec2 c(b.x - fmaxf((b.x - a.x) * 0.36f, 150 * k) - 10 * k - r, (a.y + b.y) * 0.5f);
         ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddCircleFilled(c, r, clean::u32(clean::bg), 40);
-        dl->AddCircle(c, r, clean::u32(clean::border), 40, fmaxf(1.0f, k));
-        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), clean::u32(clean::accent, 0.45f), 24);
+        dl->AddCircleFilled(c, r, look::u32(look::row_value), 40);
+        dl->AddCircle(c, r, look::u32(look::line), 40, fmaxf(1.0f, k));
+        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), look::u32(look::red, 0.6f), 24);
         if (i == 0 && g_settings.straight_deg > 0) {
             float an = g_settings.straight_deg * 3.14159265f / 180;
             for (int sg = -1; sg <= 1; sg += 2)
                 dl->AddTriangleFilled(c, ImVec2(c.x - r * sinf(an), c.y + sg * r * cosf(an)),
-                                      ImVec2(c.x + r * sinf(an), c.y + sg * r * cosf(an)), clean::u32(clean::text_faint, 0.35f));
+                                      ImVec2(c.x + r * sinf(an), c.y + sg * r * cosf(an)), look::u32(look::dim, 0.35f));
         }
         if (have) {
             float x = raw[2 * i], y = raw[2 * i + 1], m = sqrtf(x * x + y * y), sc = m > 1 ? 1 / m : 1;
             dl->AddCircleFilled(ImVec2(c.x + x * sc * r, c.y - y * sc * r), 4 * k,
-                                clean::u32(m > dz ? clean::gold : clean::text_dim), 16);
+                                look::u32(m > dz ? look::yellow : look::dim), 16);
         }
     }
     {
@@ -2204,7 +2206,7 @@ static void tab_controls_clean(void) {
     opt_section("Menus");
     {
         const char *acc = bind_key_label(g_bind_key[BIND_MENU_ACCEPT]), *back = bind_key_label(g_bind_key[BIND_MENU_BACK]);
-        ImGui::PushStyleColor(ImGuiCol_Text, clean::text_dim);
+        ImGui::PushStyleColor(ImGuiCol_Text, look::dim);
         ImGui::TextUnformatted("Open / close Reluxe's menu in the game:  F1, both sticks pressed in, Back + Start (Start + Z on a "
                                "GameCube controller), or the controller's Home button");
         ImGui::Text("Switch tabs:  L / R  (Q / E)        Accept:  A  (%s)        Back:  B  (%s)", acc, back);
@@ -2217,7 +2219,7 @@ static void tab_controls_clean(void) {
 }
 
 static void tab_about(void) {
-    if (opt_is_clean()) { tab_controls_clean(); return; }
+    if (!PRIME_OPTIONS) { tab_controls_rows(); return; }
     header("System language");
     {
         // what the game is told the console's language is: its text follows this (runtime/settings.c)
@@ -2418,6 +2420,11 @@ extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, in
 // The tab bar and its pages, into the current window: the in-game menu, and the start screen's Settings (in_game
 // false: nothing of the game is loaded yet - the tabs that need it are grayed out; prelaunch: the start screen's own
 // first tab, game files and fonts, drawn by launcher.mm).
+// the frame menu_settings_screen lays out (screen pixels): the red bar's height, the 16:9 box the tabs and pages sit in,
+// the page's top and bottom; the button names' set (glyphs.h ICONS_*)
+static struct { float bar_h, x0, x1, page_y0, page_y1; } g_frame;
+static int g_icons = ICONS_XBOX;
+
 static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
     // (id: the page; -1 = Prelaunch)
     struct Tab { const char *name; int id; bool on; };
@@ -2443,7 +2450,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
     if (!tabs[cur].on) cur = 0;
     // L/R (or Q/E) switch tabs, skipping grayed-out ones (not while typing: Q / E are letters then, and the on-screen
     // keyboard has the controller)
-    if (g_tab_request_ext >= 0) { g_tab_request = g_tab_request_ext; g_tab_request_ext = -1; }
+    if (g_tab_request_ext > -2) { g_tab_request = g_tab_request_ext; g_tab_request_ext = -2; }
     bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();
     static int focused_tab = -99;  // the tab the controller's cursor is on (from the frame before; -99: none)
     if (!any_popup && !typing) {
@@ -2462,162 +2469,188 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
                          (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) ||
                           ImGui::IsKeyPressed(ImGuiKey_DownArrow));
     opt_focus_first(down_from_tab);
-    // the tabs as the pause screens' buttons (style_init leaves ImGui's own tab shapes clear): cut-corner boxes drawn
-    // under the labels - a second draw channel for the labels, the shapes put in the first as each tab is laid out
-    ImDrawList *tdl = ImGui::GetWindowDrawList();
-    ImDrawListSplitter tsplit;
-    tsplit.Split(tdl, 2);
-    tsplit.SetCurrentChannel(tdl, 1);
-    float tab_bottom = 0;
-    if (ImGui::BeginTabBar("##tabs", ImGuiTabBarFlags_NoTabListScrollingButtons)) {
-        for (int k = 0; k < ntabs; k++) {
-            const Tab &t = tabs[k];
-            ImGuiTabItemFlags f = g_tab_request == t.id && t.on ? ImGuiTabItemFlags_SetSelected : 0;
-            char lbl[64];
-            snprintf(lbl, sizeof lbl, prelaunch ? " %s " : "  %s  ", t.name);  // (ten tabs: tighter, so none is cut short)
-            ImGui::BeginDisabled(!t.on);  // (out of the game: Save Editor, Warp, Cheats)
-            // focus (controller / keyboard): the tab lights up a little with a cyan bar along its bottom, instead of
-            // ImGui's outline (it sits 4 px outside the tab and the tab bar's clipping could cut its top off on macOS)
-            // (focused_tab: from the frame before - colors go in before the tab is drawn)
-            bool lit = focused_tab == t.id && ImGui::GetCurrentContext()->NavCursorVisible;
-            bool clean = opt_is_clean();  // (the start screen's look: pills, option_rows.h opt_set_clean)
-            int pushed = 1;
-            ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
-            if (clean) {  // (ImGui's own tab shapes clear; the label white on the open page's red pill, else gray)
-                for (ImGuiCol c : {ImGuiCol_Tab, ImGuiCol_TabHovered, ImGuiCol_TabSelected, ImGuiCol_TabSelectedOverline,
-                                   ImGuiCol_TabDimmed, ImGuiCol_TabDimmedSelected, ImGuiCol_TabDimmedSelectedOverline})
-                    ImGui::PushStyleColor(c, ImVec4(0, 0, 0, 0)), pushed++;
-                ImGui::PushStyleColor(ImGuiCol_Text, g_tab == t.id ? ImVec4(1, 1, 1, 1) : clean::text_dim), pushed++;
-                ImGui::PushFont(clean::font(clean::f_semibold));
-            } else if (lit) {  // (ImGui's own tab clear: the shape drawn below shows it lit)
-                ImGui::PushStyleColor(ImGuiCol_Tab, ImVec4(0, 0, 0, 0));
-                ImGui::PushStyleColor(ImGuiCol_TabHovered, ImVec4(0, 0, 0, 0));
-                pushed += 2;
-            }
-            if (g_focus_tab == -1 && !prelaunch) g_focus_tab = order[0];  // (no Prelaunch in game: the first tab)
-            bool focus_here = g_focus_tab == t.id || (g_focus_tab == -100 && t.id == g_tab);
-            bool open = ImGui::BeginTabItem(lbl, NULL, f);
-            if (clean) ImGui::PopFont();
-            ImGui::PopStyleColor(pushed);
-            if (focus_here) {  // the controller's cursor starts on this tab (SetKeyboardFocusHere skips tabs: no tab stop)
-                ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
-                ImGui::SetNavCursorVisible(true);
-                // a few frames: the page's child window appearing makes ImGui pick its first widget once it's laid out
-                if (++g_focus_frames >= 4) g_focus_tab = -99, g_focus_frames = 0;
-                else g_focus_tab = t.id;
-            }
-            if (clean) {  // a pill: the open page's red, the cursor's or the mouse's lit, the controller's ringed in gold
-                ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-                float k = ImGui::GetFontSize() / 17.0f, rr = (b.y - a.y) * 0.5f;
-                a.x += 3 * k, b.x -= 3 * k;
-                bool hot = lit || ImGui::IsItemHovered();
-                tsplit.SetCurrentChannel(tdl, 0);
-                if (open) tdl->AddRectFilled(a, b, clean::u32(clean::accent), rr);
-                else if (hot) tdl->AddRectFilled(a, b, clean::u32(clean::surface_hi), rr);
-                if (lit) clean::focus_ring(tdl, a, b, rr, k);
-                tsplit.SetCurrentChannel(tdl, 1);
-                if (b.y > tab_bottom) tab_bottom = b.y;
-            } else {   // its shape: dim orange-brown; the open page's lit, with a glowing outline; the cursor's (controller /
-                // keyboard focus) or the mouse's a little lit
-                ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-                a.x += 2 * scale, b.x -= 2 * scale, b.y -= 3 * scale;
-                bool hot = lit || ImGui::IsItemHovered();
-                float cut = (b.y - a.y) * 0.32f;
-                ImVec4 fill = open ? theme::mp_fill_hot : hot ? ImVec4(1.0f, 0.97f, 0.84f, 0.95f) : theme::mp_fill;
-                if (!t.on) fill.w *= 0.45f;
-                tsplit.SetCurrentChannel(tdl, 0);
-                theme::chamfer_fill(tdl, a, b, cut, theme::u32(fill));
-                if (open || lit) theme::chamfer_glow(tdl, a, b, cut, theme::mp_bright, 2.0f * scale, scale, open ? 1 : 0.6f);
-                else theme::chamfer_line(tdl, a, b, cut, theme::u32(theme::mp_line, t.on ? 0.6f : 0.25f), 1.2f * scale);
-                tsplit.SetCurrentChannel(tdl, 1);
-                if (b.y > tab_bottom) tab_bottom = b.y;
-            }
-            if (ImGui::IsItemFocused()) focused_tab = t.id;
-            else if (focused_tab == t.id) focused_tab = -99;
-            ImGui::EndDisabled();
-            if (open) {
-                g_tab = t.id;
-                ImGui::Spacing();
-                if (opt_is_clean()) ImGui::Dummy(ImVec2(0, 8 * ImGui::GetFontSize() / 17.0f));
-                ImGui::BeginChild("##page", ImVec2(0, 0), ImGuiChildFlags_None,  // (the rest of the window: no hint line)
-                                  ImGuiWindowFlags_NavFlattened);
-                // Down from the tab bar, pages that aren't option rows (Prelaunch, Controls, Motion): their first control
-                // (option-row pages: opt_focus_first)
-                if (down_from_tab && (t.id == -1 || t.id == 8 || t.id == 13)) {
-                    opt_focus_first(false);
-                    ImGui::SetKeyboardFocusHere();
-                    ImGui::SetNavCursorVisible(true);
-                }
-                // Down from the tab bar, pages that aren't option rows (Prelaunch, Controls, Motion): their first control
-                // (option-row pages: opt_focus_first)
-                if (down_from_tab && (t.id == -1 || t.id == 8 || t.id == 13)) {
-                    opt_focus_first(false);
-                    ImGui::SetKeyboardFocusHere();
-                    ImGui::SetNavCursorVisible(true);
-                }
-                switch (t.id) {
-                case -1: prelaunch(scale); break;
-                case 0: tab_display(); break;
-                case 1: tab_audio(); break;
-                case 2: tab_mods(); break;
-                case 5: tab_cheats(); break;
-                case 6: tab_gameplay(); break;
-                case 7: tab_advanced(); break;
-                case 8: tab_about(); break;
-                case 9: tab_quit(scale, in_game); break;
-                case 10: tab_report(in_game); break;
-                case 11: achievements_tab(ImGui::GetFontSize() / 34); break;
-                case 12: completion_tab(ImGui::GetFontSize() / 34); break;
-                case 13: tab_motion(in_game); break;
-                }
-                if (t.id == -1 || t.id == 8 || t.id == 13) {
-                    // pages of ImGui's own controls (Prelaunch, Controls): Down with nowhere further down to go - text
-                    // after the last control, as Prelaunch's About - scrolls the page instead (a controller couldn't
-                    // reach it; user 2026-11-13). The move is ImGui's a frame later: unmoved two frames on, scroll.
-                    static ImGuiID down_from;
-                    static int down_wait;
-                    bool down = ImGui::GetCurrentContext()->NavCursorVisible && !any_popup &&
-                                ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-                                (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickDown) ||
-                                 ImGui::IsKeyPressed(ImGuiKey_DownArrow));
-                    if (down) down_from = ImGui::GetFocusID(), down_wait = 2;
-                    else if (down_wait > 0 && --down_wait == 0 && ImGui::GetFocusID() == down_from &&
-                             ImGui::GetScrollY() < ImGui::GetScrollMaxY())
-                        ImGui::SetScrollY(fminf(ImGui::GetScrollY() + ImGui::GetWindowHeight() * 0.3f, ImGui::GetScrollMaxY()));
-                }
-                static const char *scroll_test = getenv("LARECOMP_MENU_SCROLL");  // test hook: page scroll, 0..1
-                if (scroll_test) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(scroll_test));
-                ImGui::EndChild();
-                ImGui::EndTabItem();
-            }
+    if (g_tab_request > -2)  // (a tab asked for: L / R, a click, the menu opening on one)
+        for (int i = 0; i < ntabs; i++)
+            if (tabs[i].id == g_tab_request && tabs[i].on) cur = i;
+    g_tab = tabs[cur].id;
+    g_tab_request = -2;
+
+    // the tabs on the red bar (menu_settings_screen draws it): the open one on a white plate that slides to it; the
+    // controller's cursor, a yellow line under its tab; L / R's buttons at the ends
+    using look::k;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    const char *lb = g_icons == ICONS_KEYBOARD ? "Q" : g_icons == ICONS_XBOX ? "LB" : g_icons == ICONS_PLAYSTATION ? "L1" : "L";
+    const char *rb = g_icons == ICONS_KEYBOARD ? "E" : g_icons == ICONS_XBOX ? "RB" : g_icons == ICONS_PLAYSTATION ? "R1" : "R";
+    float caph = 24 * k, capgap = 16 * k, padx = 15 * k, gap = 2 * k, ph = 32 * k;
+    float capw = look::cap(dl, ImVec2(0, 0), caph, lb, false) + look::cap(dl, ImVec2(0, 0), caph, rb, false);
+    float room = g_frame.x1 - g_frame.x0 - capw - capgap * 2 - 24 * k, px = 27 * k, tw = 0;
+    for (;;) {  // (all of them on the bar: smaller words if need be)
+        tw = 0;
+        for (int i = 0; i < ntabs; i++) tw += look::measure(px, tabs[i].name).x + padx * 2 + gap;
+        tw -= gap;
+        if (tw <= room || px <= 16 * k) break;
+        px -= 1 * k;
+    }
+    float x = (g_frame.x0 + g_frame.x1 - tw) * 0.5f, y = (g_frame.bar_h - ph) * 0.5f;
+    look::cap(dl, ImVec2(x - capgap - look::cap(dl, ImVec2(0, 0), caph, lb, false), (g_frame.bar_h - caph) * 0.5f), caph, lb);
+    look::cap(dl, ImVec2(x + tw + capgap, (g_frame.bar_h - caph) * 0.5f), caph, rb);
+    float xs[16], ws[16];
+    for (int i = 0; i < ntabs; i++) xs[i] = x, ws[i] = look::measure(px, tabs[i].name).x + padx * 2, x += ws[i] + gap;
+    static float pill_x = -1, pill_w;
+    if (pill_x < 0 || !ImGui::GetIO().DeltaTime) pill_x = xs[cur], pill_w = ws[cur];
+    pill_x += (xs[cur] - pill_x) * look::ease(), pill_w += (ws[cur] - pill_w) * look::ease();
+    dl->AddRectFilled(ImVec2(pill_x, y), ImVec2(pill_x + pill_w, y + ph), look::u32(look::text), ph * 0.5f);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));
+    for (int i = 0; i < ntabs; i++) {
+        const Tab &t = tabs[i];
+        ImGui::SetCursorScreenPos(ImVec2(xs[i], y));
+        ImGui::PushID(t.id + 1000);
+        ImGui::BeginDisabled(!t.on);
+        if (g_focus_tab == -1 && !prelaunch) g_focus_tab = order[0];  // (no Prelaunch in game: the first tab)
+        bool focus_here = g_focus_tab == t.id || (g_focus_tab == -100 && t.id == g_tab);
+        if (ImGui::InvisibleButton("##tab", ImVec2(ws[i], ph), ImGuiButtonFlags_EnableNav) && t.on) g_tab_request = t.id;
+        if (focus_here) {  // the controller's cursor starts on this tab
+            ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+            ImGui::SetNavCursorVisible(true);
+            if (++g_focus_frames >= 4) g_focus_tab = -99, g_focus_frames = 0;  // (a few frames: the page appearing)
+            else g_focus_tab = t.id;
         }
-        g_tab_request = -2;
-        opt_focus_first(false);  // (a page without option rows: nothing took it)
-        ImGui::EndTabBar();
+        bool lit = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+        if (ImGui::IsItemFocused()) focused_tab = t.id;
+        else if (focused_tab == t.id) focused_tab = -99;
+        if (ImGui::IsItemHovered() && i != cur)
+            dl->AddRectFilled(ImVec2(xs[i], y), ImVec2(xs[i] + ws[i], y + ph), look::u32(look::text, 0.18f), ph * 0.5f);
+        ImVec2 z = look::measure(px, t.name);
+        // (the open tab's words red once its plate is under them)
+        bool on_plate = i == cur && fabsf(pill_x - xs[i]) < ws[i] * 0.5f;
+        look::draw_text(dl, px, ImVec2(xs[i] + padx, y + (ph - z.y) * 0.5f), on_plate ? look::u32(look::red) : look::u32(look::text, t.on ? 1 : 0.5f),
+                        t.name);
+        if (lit) dl->AddRectFilled(ImVec2(xs[i] + padx, y + ph + 3 * k), ImVec2(xs[i] + ws[i] - padx, y + ph + 7 * k), look::u32(look::yellow), 2 * k);
+        ImGui::EndDisabled();
+        ImGui::PopID();
     }
-    tsplit.Merge(tdl);
-    if (tab_bottom > 0 && opt_is_clean()) {  // (a hairline under the tabs)
-        float x0 = ImGui::GetWindowPos().x, x1 = x0 + ImGui::GetWindowWidth();
-        tdl->AddLine(ImVec2(x0, tab_bottom + 6 * scale), ImVec2(x1, tab_bottom + 6 * scale), clean::u32(clean::border), 1.0f);
-    } else if (tab_bottom > 0) {  // (a line under the tabs, across the window, as the pause screens' frames)
-        float x0 = ImGui::GetWindowPos().x + ImGui::GetStyle().WindowPadding.x * 0.5f;
-        float x1 = ImGui::GetWindowPos().x + ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x * 0.5f;
-        tdl->AddLine(ImVec2(x0, tab_bottom + 2 * scale), ImVec2(x1, tab_bottom + 2 * scale), theme::u32(theme::mp_line, 0.7f),
-                     1.5f * scale);
+    ImGui::PopStyleColor();
+
+    // the open page, under the bar
+    ImGui::SetCursorScreenPos(ImVec2(g_frame.x0 + 36 * k, g_frame.page_y0));
+    ImGui::BeginChild("##page", ImVec2(g_frame.x1 - g_frame.x0 - 72 * k, g_frame.page_y1 - g_frame.page_y0), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoBackground);
+    const Tab &t = tabs[cur];
+    // Down from the tab bar, pages that aren't option rows (Motion): their first control (option-row pages:
+    // opt_focus_first)
+    if (down_from_tab && t.id == 13) {
+        opt_focus_first(false);
+        ImGui::SetKeyboardFocusHere();
+        ImGui::SetNavCursorVisible(true);
     }
+    switch (t.id) {
+    case -1: prelaunch(scale); break;
+    case 0: tab_display(); break;
+    case 1: tab_audio(); break;
+    case 2: tab_mods(); break;
+    case 5: tab_cheats(); break;
+    case 6: tab_gameplay(); break;
+    case 7: tab_advanced(); break;
+    case 8: tab_about(); break;
+    case 9: tab_quit(scale, in_game); break;
+    case 10: tab_report(in_game); break;
+    case 11: achievements_tab(ImGui::GetFontSize() / 34); break;
+    case 12: completion_tab(ImGui::GetFontSize() / 34); break;
+    case 13: tab_motion(in_game); break;
+    }
+    static const char *scroll_test = getenv("LARECOMP_MENU_SCROLL");  // test hook: page scroll, 0..1
+    if (scroll_test) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(scroll_test));
+    ImGui::EndChild();
+    opt_focus_first(false);  // (a page without option rows: nothing took it)
 }
 
-void menu_tabs_draw(float scale, ImFont *font, ImFont *font_big, bool in_game, void (*prelaunch)(float)) {
-    ImFont *f0 = g_font, *f1 = g_font_big;
-    g_font = font, g_font_big = font_big;
-    ImGuiStyle saved = ImGui::GetStyle();  // the menu's look (the start screen has its own style)
-    if (!opt_is_clean()) {  // (the start screen's Settings: its own look, clean_ui.h, as it is)
-        style_init();
-        ImGui::GetStyle().ScaleAllSizes(scale);
+// The buttons along the bottom (Choose, Change, Tabs, Close) as the device in use names them; true when Close is
+// clicked
+static bool prompts_draw(ImVec2 ds) {
+    using look::k;
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    bool keys = g_icons == ICONS_KEYBOARD;
+    const char *lb = keys ? "Q" : g_icons == ICONS_XBOX ? "LB" : g_icons == ICONS_PLAYSTATION ? "L1" : "L";
+    const char *rb = keys ? "E" : g_icons == ICONS_XBOX ? "RB" : g_icons == ICONS_PLAYSTATION ? "R1" : "R";
+    const char *back = keys ? "Esc" : g_icons == ICONS_PLAYSTATION ? "circle" : "B";
+    struct P { const char *c1, *c2, *label; };
+    const P ps[] = {{"up", "down", "Choose"}, {"left", "right", "Change"}, {lb, rb, "Tabs"}, {back, NULL, "Close"}};
+    float h = 24 * k, lpx = 23 * k, y = ds.y - 12 * k - h, x = g_frame.x1 - 30 * k;
+    // (a shade up from the bottom under them)
+    ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(ImVec2(0, ds.y - 60 * k), ds, IM_COL32(0, 0, 0, 0), IM_COL32(0, 0, 0, 0),
+                                                            IM_COL32(0, 0, 0, 150), IM_COL32(0, 0, 0, 150));
+    bool close = false;
+    for (int i = (int)(sizeof ps / sizeof *ps) - 1; i >= 0; i--) {
+        const P &p = ps[i];
+        float w2 = p.c2 ? look::cap(dl, ImVec2(0, 0), h, p.c2, false) : 0, w1 = look::cap(dl, ImVec2(0, 0), h, p.c1, false);
+        float lw = look::measure(lpx, p.label).x, total = lw + 8 * k + w1 + (p.c2 ? 4 * k + w2 : 0);
+        x -= total;
+        ImVec2 lz = look::measure(lpx, p.label);
+        look::draw_text(dl, lpx, ImVec2(x, y + (h - lz.y) * 0.5f), look::u32(look::text), p.label);
+        float cx = x + lw + 8 * k;
+        look::cap(dl, ImVec2(cx, y), h, p.c1);
+        if (p.c2) look::cap(dl, ImVec2(cx + w1 + 4 * k, y), h, p.c2);
+        if (i == 3) {  // (Close: a click on it closes)
+            ImGui::SetCursorScreenPos(ImVec2(x, y));
+            close = ImGui::InvisibleButton("##close", ImVec2(total, h));
+        }
+        x -= 26 * k;
     }
-    tabs_body(scale, in_game, prelaunch);
+    return close;
+}
+
+// Reluxe's Settings (menu.h): the whole screen in the menu's look (menu_look.h)
+bool menu_settings_screen(ImVec2 ds, bool in_game, void (*prelaunch)(float), int icons, ImFont *big, ImFont *small) {
+    using look::k;
+    ImGuiIO &io = ImGui::GetIO();
+    look::f_big = big, look::f_small = small, g_icons = icons, look::active = true;
+    k = fminf(ds.y / 720.0f, ds.x / 1280.0f);
+    float box = 1280 * k;
+    g_frame.x0 = (ds.x - box) * 0.5f, g_frame.x1 = g_frame.x0 + box;
+    g_frame.bar_h = 46 * k, g_frame.page_y0 = g_frame.bar_h + 26 * k, g_frame.page_y1 = ds.y - 50 * k;
+    ImGuiStyle saved = ImGui::GetStyle();
+    look::apply(ImGui::GetStyle(), k);
+    float keep_scale = io.FontGlobalScale;
+    ImFont *body = look::font_for(21 * k);
+    io.FontGlobalScale = 21 * k / body->FontSize;  // (ImGui's own widgets' words: 21 px on a 720-line screen)
+    // the game dimmed under it: navy, a little lighter to the right
+    ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(ImVec2(0, 0), ds, look::u32(look::backdrop), look::u32(look::backdrop, 0.6f),
+                                                            look::u32(look::backdrop, 0.6f), look::u32(look::backdrop));
+    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(ds, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0);
+    ImGui::Begin("##menu", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                     ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
+    ImGui::PopStyleVar(2);
+    ImGui::PushFont(body);
+    {   // the red bar, its polka dots, a white line under it
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        float bh = g_frame.bar_h, sp = 22 * k;
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2(ds.x, bh), look::u32(look::red));
+        dl->PushClipRect(ImVec2(0, 0), ImVec2(ds.x, bh), true);
+        for (int j = 0; j * sp * 0.87f < bh + sp; j++)
+            for (int i = -1; i * sp < ds.x + sp; i++)
+                dl->AddCircleFilled(ImVec2(i * sp + (j & 1) * sp * 0.5f, j * sp * 0.87f + 5 * k), 3.6f * k, look::u32(look::red_dot, 0.6f), 10);
+        dl->PopClipRect();
+        dl->AddRectFilled(ImVec2(0, bh), ImVec2(ds.x, bh + 3 * k), look::u32(look::text));
+    }
+    bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the pages)
+    tabs_body((float)(ds.y / 1080.0), in_game, prelaunch);
+    bool close = prompts_draw(ds);
+    // B with nothing deeper to end closes it (not the Esc / B that ends typing, nor one being bound: typing is from the
+    // frame before, so it's still true the frame a field lets go)
+    int cap_dev;
+    bind_capture_active(&cap_dev, NULL, NULL);
+    if (!any_popup && !typing && !ui_text_busy() && cap_dev < 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+        (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
+        close = true;
+    ImGui::PopFont();
+    ImGui::End();
+    io.FontGlobalScale = keep_scale;
     ImGui::GetStyle() = saved;
-    g_font = f0, g_font_big = f1;
+    look::active = false;
+    return close;
 }
 
 // Over Toad's card on the character select: a button that picks the other Toad (the game's own way - L held while
@@ -2725,57 +2758,10 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     if (toad_card) toad_swap_button(io, scale, toad_card);
 
     if (open) {
-        // Reluxe's menu (user 2026-12-16: as the start screen's Settings): the whole screen in the start screen's look
-        // (clean_ui.h) - Reluxe / Settings and a close button along the top, the tabs as pills under it (L / R), each
-        // page's settings as big tiles across the screen with the selected one's explanation under them (option_rows.h
-        // opt_set_clean), the game faintly through it. B / Esc closes it (not while a value is being changed).
-        clean::use(g_inter);
-        ImVec2 ds = io.DisplaySize;
-        float s = fminf(ds.y / 720.0f, ds.x / 1100.0f);  // (the start screen's scale: launcher.mm layout_scale)
-        ImGui::GetBackgroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, clean::u32(clean::bg, 0.96f));
-        ImGuiStyle saved = ImGui::GetStyle();
-        clean::apply(ImGui::GetStyle(), s);
-        float keep_scale = io.FontGlobalScale;
-        io.FontGlobalScale = s * 17.0f / 48.0f;  // (Inter, built at 48 px: its words at 17 px a 720 p screen)
-        ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
-        ImGui::SetNextWindowSize(ds, ImGuiCond_Always);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::Begin("##menu", NULL, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
-                                         ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
-        ImGui::PopStyleVar();
-        ImGui::PushFont(clean::font(clean::f_regular));
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        {   // along the top: Reluxe / Settings, the close button on the right
-            float fs = 17 * s, y = 21 * s + 15 * s;
-            ImVec2 nz = clean::measure(clean::f_bold, fs, "Reluxe");
-            clean::draw_text(dl, clean::f_bold, fs, ImVec2(28 * s, y - nz.y * 0.5f), clean::u32(clean::text), "Reluxe");
-            clean::draw_text(dl, clean::f_regular, fs, ImVec2(28 * s + nz.x + 12 * s, y - nz.y * 0.5f), clean::u32(clean::text_faint),
-                             "/   Settings");
-        }
-        float bz = 36 * s;
-        bool close = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, "Back to the game");
-        float W = fminf(ds.x - 56 * s, 1500 * s), y0 = 70 * s;
-        ImGui::SetCursorScreenPos(ImVec2((ds.x - W) * 0.5f, y0));
-        ImGui::BeginChild("##settings", ImVec2(W, ds.y - y0 - 10 * s), ImGuiChildFlags_None,
-                          ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-        bool any_popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId), typing = ui_text_busy();  // (before the
-        opt_set_clean(true);                                                                               //  pages run)
-        tabs_body((float)(th / 1080.0), true, NULL);
-        opt_set_clean(false);
-        // B with nothing deeper to end closes the menu (not the Esc / B that ends typing or a value's change, nor one
-        // being bound: typing is from the frame before, so it's still true the frame a field lets go)
-        int cap_dev;
-        bind_capture_active(&cap_dev, NULL, NULL);
-        if (!any_popup && !typing && !ui_text_busy() && !opt_busy() && cap_dev < 0 &&
-            ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
-            (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-            close = true;
-        ImGui::EndChild();
-        ImGui::PopFont();
-        ImGui::End();
-        io.FontGlobalScale = keep_scale;
-        ImGui::GetStyle() = saved;
-        if (close) set_open(false);
+        // Reluxe's menu: the whole screen in the menu's look (menu_settings_screen), the game dimmed behind
+        int icons = g_last_pad.load() ? glyphs_current() : ICONS_KEYBOARD;
+        if (icons == ICONS_KEYBOARD && g_last_pad.load()) icons = ICONS_XBOX;
+        if (menu_settings_screen(io.DisplaySize, true, NULL, icons, g_gfonts.big, g_gfonts.small)) set_open(false);
         osk_draw(g_font_big, scale);  // (a text field activated with the controller)
     }
 

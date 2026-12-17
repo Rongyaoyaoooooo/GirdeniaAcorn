@@ -1,376 +1,236 @@
-// Two-pane settings pages (see option_rows.h): rows on the left, the selected / hovered row's description on the right.
+// Settings pages (see option_rows.h) in the menu's look (menu_look.h): option rows on the left - the name, and the value
+// on the row's right part - and the selected (controller) or hovered (mouse) row's explanation on a card at the right.
+// The selection (a red row with its value on a yellow plate) eases from row to row, and a page slides in as it opens.
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string>
-#include <vector>
 
 #include "imgui.h"
 #include "imgui_internal.h"  // (SetKeyOwner, NavCursorVisible)
 
+#include "menu_look.h"
 #include "option_rows.h"
 #include "osk.h"
-#include "theme.h"
-#include "clean_ui.h"
 
-static float g_scale = 1;
-static std::string g_desc_hover, g_desc_focus, g_desc_shown;  // this frame's hovered / selected row, and the last shown
-static std::string g_desc_first;  // the page's first row (shown until a row is selected or hovered)
+using namespace look;
 
-static const ImU32 kAccent = theme::u32(theme::mp_bright);  // (a selected choice: theme.h's pause-screen orange)
+static std::string g_desc_hover, g_desc_focus, g_desc_shown, g_desc_first;  // this frame's hovered / selected row's,
+static std::string g_name_hover, g_name_focus, g_name_shown, g_name_first;  // the last shown, the page's first
 static bool g_next_disabled;
 void opt_disable_next(void) { g_next_disabled = true; }
 void opt_desc_refresh(void) { g_desc_shown.clear(); }
 static int g_indent;
+void opt_indent(int step) { g_indent = g_indent + step < 0 ? 0 : g_indent + step; }
 static bool g_focus_req, g_take_first;  // (opt_focus_first: requested / this page's first row takes it)
 void opt_focus_first(bool on) { g_focus_req = on; }
 static bool g_held;  // the last row's left / right has been held a while (steppers go faster)
-static float g_value_width, g_value_widest;  // between the arrows: the page's widest value, last frame's and this one's
 
-// ◀ value ▶ rows, drawn at the end of the page: the width between the arrows is then known even on its first frame
-struct ArrowRow {
-    float right, y;
-    std::string value;
-    ImU32 arrow_color, value_color;
-};
-static std::vector<ArrowRow> g_arrow_rows;
+// the page: its rows' layers (fills / the selection / words), the selection's place (eased; in the rows' own
+// coordinates, so scrolling moves it along), the page's slide in
+static ImDrawListSplitter g_split;
+static bool g_have_target, g_hl_shown;
+static float g_target_y, g_hl_y, g_hl_alpha;
+static float g_page_t = 1;  // (seconds since the page opened, for its slide)
+static ImGuiID g_pop_id;    // a value just changed: its plate pops a little
+static float g_pop_t = 1;
+static float g_rows_w;
+enum { CH_FILL, CH_SELECT, CH_WORDS };
 
-struct Arrows { float left, right, width, gap; };  // the two arrows' x, and their size and distance from the value
-static Arrows place_arrows(float row_right, float value_width) {
-    float fs = ImGui::GetFontSize(), width = fs * 0.42f, gap = fs * 0.55f, right = row_right - width;
-    return {right - gap - value_width - gap - width, right, width, gap};
-}
-
-static void draw_arrow_rows(void) {  // drawn as triangles: the fonts have no arrow glyphs
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    for (const ArrowRow &row : g_arrow_rows) {
-        Arrows a = place_arrows(row.right, g_value_widest);
-        float cy = row.y + ImGui::GetFontSize() * 0.52f, w = a.width, half = a.width * 0.75f;
-        dl->AddTriangleFilled(ImVec2(a.left, cy), ImVec2(a.left + w, cy - half), ImVec2(a.left + w, cy + half), row.arrow_color);
-        dl->AddTriangleFilled(ImVec2(a.right + w, cy), ImVec2(a.right, cy - half), ImVec2(a.right, cy + half), row.arrow_color);
-        float center = (a.left + w + a.right) * 0.5f;
-        dl->AddText(ImVec2(center - ImGui::CalcTextSize(row.value.c_str()).x * 0.5f, row.y), row.value_color, row.value.c_str());
-    }
-    g_arrow_rows.clear();
-}
-
-void opt_indent(int step) { g_indent = g_indent + step < 0 ? 0 : g_indent + step; }
-
-static bool g_clean;      // (opt_set_clean: the start screen's look)
-static bool g_as_switch;  // (opt_toggle: its row shows a switch, not a check box)
-void opt_set_clean(bool on) { g_clean = on; }
-bool opt_is_clean(void) { return g_clean; }
-static float clean_k(void) { return ImGui::GetFontSize() / 17.0f; }  // (the start screen's scale: its words at 17 px)
-
-// the grid of tiles (opt_begin sets it up): a tile goes beside the one before unless the line is full or something else
-// was drawn after it (a page's own text or buttons between its rows)
-static float g_grid_w, g_tile_w, g_tile_h, g_gap;
-static int g_cols, g_col;
-static ImVec2 g_grid_next, g_grid_right;
-static float g_info_h;       // (the bar under the grid: its height, eased to the shown explanation's)
-static bool g_info_moving;   // (... still on its way: the selected tile kept in view)
-static std::string g_name_hover, g_name_focus, g_name_shown, g_name_first;
-static const char *g_hint = "";  // (the selected tile's controller hint, in the bar)
-static ImGuiID g_edit;           // the tile whose value left / right change (row_clean)
-static int g_edit_back = -1;     // (the frame B ended a change: not Settings' Back too)
-bool opt_busy(void) { return g_edit != 0 || g_edit_back == ImGui::GetFrameCount(); }
-static void grid_place(void) {
-    ImVec2 cur = ImGui::GetCursorScreenPos();
-    if (g_col > 0 && fabsf(cur.x - g_grid_next.x) < 0.5f && fabsf(cur.y - g_grid_next.y) < 0.5f) ImGui::SetCursorScreenPos(g_grid_right);
-    else g_col = 0;
-}
-static void grid_placed(void) {
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    g_col = (g_col + 1) % (g_cols > 0 ? g_cols : 1);
-    g_grid_right = ImVec2(b.x + g_gap, a.y);
-    g_grid_next = ImGui::GetCursorScreenPos();
-}
+// the rows' measures, at the frame's scale
+static float row_h(void) { return 38 * k; }
+static float label_px(void) { return 25 * k; }
+static float value_px(void) { return 23 * k; }
+static float gutter(void) { return 16 * k; }  // (left of the rows: the scroll mark)
 
 void opt_begin(const char *id, float scale) {
-    g_scale = scale;
+    (void)scale;
     g_take_first = g_focus_req;
     g_focus_req = false;
     if (g_take_first) ImGui::NavMoveRequestCancel();  // (this frame's Down goes to the first row instead)
     g_indent = 0;
-    g_desc_hover.clear(), g_desc_focus.clear();
-    static std::string page;  // another page: its own first row's description, not the last page's
-    if (page != id) page = id, g_desc_shown.clear(), g_name_shown.clear(), g_value_widest = 0, g_info_h = 0;
-    g_value_width = g_value_widest, g_value_widest = 0;
+    g_desc_hover.clear(), g_desc_focus.clear(), g_name_hover.clear(), g_name_focus.clear();
+    static std::string page;  // another page: its own first row's explanation, the selection placed afresh, a slide in
+    if (page != id) page = id, g_desc_shown.clear(), g_name_shown.clear(), g_hl_shown = false, g_page_t = 0;
+    g_page_t += ImGui::GetIO().DeltaTime;
+    float slide = 1 - fminf(g_page_t / 0.16f, 1.0f);  // (ease-out: the last of it slow)
+    slide = slide * slide * slide;
     ImVec2 avail = ImGui::GetContentRegionAvail();
     ImGui::PushID(id);
-    float k = clean_k(), rows_h = avail.y;
-    if (g_clean) {  // (room under the grid for the bar with the explanation: as tall as the shown one needs, eased)
-        float need = g_desc_shown.empty() ? 0 : clean::measure(clean::f_regular, 15 * k, g_desc_shown.c_str(), avail.x - 48 * k).y;
-        float target = fminf(fmaxf(need, 15 * k * 1.3f * 2) + 56 * k, avail.y * 0.42f);
-        g_info_moving = g_info_h > 0 && fabsf(target - g_info_h) > 0.5f;
-        g_info_h = g_info_h > 0 ? g_info_h + (target - g_info_h) * fminf(1.0f, ImGui::GetIO().DeltaTime * 16) : target;
-        rows_h = avail.y - g_info_h - ImGui::GetStyle().ItemSpacing.y - 1;
-        g_name_hover.clear(), g_name_focus.clear(), g_name_first.clear(), g_hint = "";
-    }
-    ImGui::BeginChild("##rows", ImVec2(g_clean ? avail.x : avail.x * 0.48f, rows_h), ImGuiChildFlags_None, ImGuiWindowFlags_NavFlattened);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, g_clean ? 12 * k : 4 * scale));
-    if (g_clean) {  // the grid: 3 tiles a line on a wide window, 2 on a narrower one
-        g_grid_w = ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ScrollbarSize - 6 * k;
-        g_cols = g_grid_w >= 960 * k ? 3 : g_grid_w >= 600 * k ? 2 : 1;
-        g_gap = 12 * k;
-        g_tile_w = floorf((g_grid_w - g_gap * (g_cols - 1)) / g_cols);
-        g_tile_h = 112 * k;
-        g_col = 0;
-    }
-    g_desc_first.clear();
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() + slide * 40 * k);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, 1 - slide * 0.8f);
+    ImGui::BeginChild("##rows", ImVec2(avail.x * 0.56f, avail.y), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar);
+    g_rows_w = ImGui::GetContentRegionAvail().x;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(ImGui::GetStyle().ItemSpacing.x, 7 * k));
+    g_split.Split(ImGui::GetWindowDrawList(), 3);
+    g_split.SetCurrentChannel(ImGui::GetWindowDrawList(), CH_WORDS);
+    g_have_target = false;
+    g_desc_first.clear(), g_name_first.clear();
 }
 
 void opt_section(const char *title) {
-    std::string t = title;
-    for (char &c : t) c = (char)toupper((unsigned char)c);
-    if (g_clean) {  // (a small gray heading over its tiles, as Longshot's "FOUND ON THIS PC")
-        g_col = 0;
-        float k = clean_k(), fs = 13 * k;
-        if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + 1) ImGui::Dummy(ImVec2(0, 16 * k));
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        ImVec2 z = clean::measure(clean::f_semibold, fs, t.c_str());
-        clean::draw_text(ImGui::GetWindowDrawList(), clean::f_semibold, fs, ImVec2(p.x + 2 * k, p.y), clean::u32(clean::text_faint), t.c_str());
-        ImGui::Dummy(ImVec2(z.x, z.y + 2 * k));
-        return;
-    }
-    if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + 1) ImGui::Dummy(ImVec2(0, 10 * g_scale));
-    ImGui::TextColored(theme::mp_text_dim, "%s", t.c_str());
-    {   // (a thin line on from the heading, as the pause screens' frames run on from their titles)
-        ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-        float x0 = b.x + 12 * g_scale, x1 = a.x + ImGui::GetContentRegionAvail().x, y = (a.y + b.y) * 0.5f;
-        if (x1 > x0) ImGui::GetWindowDrawList()->AddLine(ImVec2(x0, y), ImVec2(x1, y), theme::u32(theme::mp_line, 0.35f), 1.0f);
-    }
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float px = 25 * k;
+    if (ImGui::GetCursorPosY() > ImGui::GetStyle().WindowPadding.y + 1) ImGui::Dummy(ImVec2(0, 8 * k));
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    ImVec2 z = measure(px, title);
+    float x = p.x + gutter() + 4 * k, right = p.x + ImGui::GetContentRegionAvail().x;
+    draw_text(dl, px, ImVec2(x, p.y), u32(yellow), title);
+    float ly = p.y + z.y * 0.55f;
+    if (x + z.x + 14 * k < right) dl->AddLine(ImVec2(x + z.x + 14 * k, ly), ImVec2(right, ly), u32(line, 0.7f), fmaxf(1, 1.2f * k));
+    ImGui::Dummy(ImVec2(z.x, z.y));
 }
 
-// One row: draws it, handles A / click and left / right while selected. Returns 2 (A / click), -1 / +1 (left / right) or 0.
-// arrows: ◀ value ▶ (a choice of several, or a stepper): left / right step it, and the arrows click too
-// check: a check box on the right (0 unticked, 1 ticked; -1 none), the value (if any) before it
-// widest_value: the widest text a choice can show, if known
-static int row_clean(const char *label, const std::string &value_in, bool changed, const char *desc, bool upper, bool arrows,
-                     int check, float widest_value);
-static int row(const char *label, const std::string &value, bool changed, const char *desc, bool upper = true,
-               bool arrows = false, int check = -1, float widest_value = 0) {
-    if (g_clean) return row_clean(label, value, changed, desc, upper, arrows, check, widest_value);
+// A triangle pointing left (dir -1) or right (+1), its middle at c
+static void arrow(ImDrawList *dl, ImVec2 c, float s, int dir, ImU32 col) {
+    dl->AddTriangleFilled(ImVec2(c.x + dir * s, c.y), ImVec2(c.x - dir * s * 0.6f, c.y - s), ImVec2(c.x - dir * s * 0.6f, c.y + s), col);
+}
+
+// What a row shows on its value side
+enum Kind { K_PLAIN, K_ARROWS, K_SWITCH, K_CHECK, K_RADIO, K_ACTION };
+
+// A row: the name on the left, the value on the right part; selected (the controller's cursor, or the mouse's with no
+// cursor showing): red, its value on a yellow plate. Returns 2 when activated (A / a click), -1 / +1 for left / right,
+// else 0. (sel: a switch's or a radio's state, else -1)
+static int row(const char *label, const std::string &value, bool changed, const char *desc, Kind kind, int sel = -1) {
     ImGui::PushID(label);
-    if (g_indent) ImGui::SetCursorPosX(ImGui::GetCursorPosX() + g_indent * 28 * g_scale);  // (an option of the row above)
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    float ind = g_indent * 22 * k;
     ImVec2 p = ImGui::GetCursorScreenPos();
-    float w = ImGui::GetContentRegionAvail().x, h = ImGui::GetFontSize() * 1.9f;
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (the row's own border shows the selection)
+    p.x += gutter() + ind;
+    float w = g_rows_w - gutter() - ind, h = row_h();
+    ImGui::SetCursorScreenPos(p);
+    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (the selection is drawn)
     bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
     ImGui::PopStyleColor();
+    ImGuiID id = ImGui::GetItemID();
     if (g_take_first) {  // (opt_focus_first)
         g_take_first = false;
-        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
-        ImGui::SetNavCursorVisible(true);
-        ImGui::SetScrollHereY(0);
-    }
-    bool off = g_next_disabled;  // (greyed out: still selectable, so its description shows, but it can't change)
-    g_next_disabled = false;
-    bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
-    int step = clicked && !off ? 2 : 0;
-    g_held = false;
-    if (foc && !off) {
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft) ||
-            ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
-            step = -1;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight) ||
-            ImGui::IsKeyPressed(ImGuiKey_RightArrow))
-            step = 1;
-        for (ImGuiKey k : {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickLeft,
-                           ImGuiKey_GamepadLStickRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow})
-            if (ImGui::GetKeyData(k)->DownDuration > 1.0f) g_held = true;
-        // left / right belong to the row (navigation would otherwise try to move sideways)
-        for (ImGuiKey k : {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow})
-            ImGui::SetKeyOwner(k, ImGui::GetItemID());
-    }
-    if (foc) g_desc_focus = desc ? desc : "";
-    if (hov) g_desc_hover = desc ? desc : "";
-    if (g_desc_first.empty() && desc) g_desc_first = desc;
-
-    // (as the game's pause screen buttons: a cut-corner box, dim orange-brown; selected, lit with a glowing outline)
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    float pad = 16 * g_scale, fs = ImGui::GetFontSize(), cut = h * 0.26f;
-    ImVec2 q(p.x + w, p.y + h);
-    bool lit = hov || foc;
-    ImVec4 fill = lit && !off ? theme::mp_fill_hot : theme::mp_fill;
-    if (off) fill.w *= 0.55f;
-    theme::chamfer_fill(dl, p, q, cut, theme::u32(fill));
-    if (lit) theme::chamfer_glow(dl, p, q, cut, off ? theme::mp_line : theme::mp_bright, 2.0f * g_scale, g_scale, off ? 0.5f : 1);
-    else theme::chamfer_line(dl, p, q, cut, theme::u32(theme::mp_line, off ? 0.25f : 0.55f), 1.2f * g_scale);
-    std::string t = label;
-    if (upper)
-        for (char &c : t) c = (char)toupper((unsigned char)c);
-    float ty = p.y + (h - fs) * 0.5f;
-    ImU32 label_col = off ? IM_COL32(150, 160, 178, 255) : theme::u32(theme::mp_text);  // (greyed out: clearly dim)
-    dl->AddText(ImVec2(p.x + pad, ty), label_col, t.c_str());
-    float right = p.x + w - pad;  // (the value's right edge)
-    if (check >= 0) {  // a check box at the right end; the value (a number, say) before it
-        float s = fs * 0.95f;
-        theme::check_box(dl, ImVec2(right - s * 0.5f, p.y + h * 0.5f), s, check > 0, lit, off, g_scale);
-        right -= s + fs * 0.5f;
-    }
-    ImU32 value_col = off ? IM_COL32(150, 160, 178, 255) : changed ? IM_COL32(200, 30, 20, 255)
-                                                                  : IM_COL32(40, 60, 110, 255);
-    if (arrows && !value.empty()) {  // ◀ value ▶; a click on an arrow steps
-        float own = fmaxf(widest_value, ImGui::CalcTextSize(value.c_str()).x);
-        g_value_widest = fmaxf(g_value_widest, own);
-        if (clicked && !off) {  // (where the last frame drew them)
-            Arrows a = place_arrows(right, fmaxf(g_value_width, own));
-            float mx = ImGui::GetIO().MousePos.x;
-            if (mx >= a.left - a.gap && mx <= a.left + a.width + a.gap) step = -1;
-            else if (mx >= a.right - a.gap && mx <= a.right + a.width + a.gap) step = 1;
-        }
-        ImU32 arrow_col = off ? IM_COL32(150, 160, 178, 255) : lit ? theme::u32(theme::mp_bright) : theme::u32(theme::mp_line);
-        g_arrow_rows.push_back({right, ty, value, arrow_col, value_col});
-    } else if (!value.empty()) {
-        dl->AddText(ImVec2(right - ImGui::CalcTextSize(value.c_str()).x, ty), value_col, value.c_str());
-    }
-    ImGui::PopID();
-    return step;
-}
-
-// A row of the start screen's Settings (opt_set_clean): a tile in a grid across the window - its name at the top, its
-// value or switch along the bottom - lit under the cursor, ringed in gold under the controller's; the explanation is in
-// the bar under the grid (opt_end). Returns as row().
-static int row_clean(const char *label, const std::string &value_in, bool changed, const char *desc, bool upper, bool arrows,
-                     int check, float widest_value) {
-    (void)upper, (void)widest_value;  // (the start screen writes names as they're given; values fit their tile)
-    float k = clean_k();
-    ImGui::PushID(label);
-    grid_place();
-    ImVec2 p = ImGui::GetCursorScreenPos();
-    float w = g_tile_w, h = g_tile_h, pad = 18 * k, nfs = 17 * k, vfs = 17 * k;
-    bool sw = g_as_switch;
-    g_as_switch = false;
-    ImGui::PushStyleColor(ImGuiCol_NavCursor, ImVec4(0, 0, 0, 0));  // (the ring is drawn here)
-    bool clicked = ImGui::InvisibleButton("##row", ImVec2(w, h), ImGuiButtonFlags_EnableNav);
-    ImGui::PopStyleColor();
-    float q_bottom = ImGui::GetItemRectMax().y;
-    grid_placed();
-    if (g_take_first) {  // (opt_focus_first: the page's top in view, its first heading too)
-        g_take_first = false;
-        ImGui::SetFocusID(ImGui::GetItemID(), ImGui::GetCurrentWindow());
+        ImGui::SetFocusID(id, ImGui::GetCurrentWindow());
         ImGui::SetNavCursorVisible(true);
         ImGui::SetScrollY(0);
     }
-    bool off = g_next_disabled;
+    bool off = g_next_disabled;  // (grayed out: still selectable, so its explanation shows, but it can't change)
     g_next_disabled = false;
-    bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && ImGui::GetCurrentContext()->NavCursorVisible;
+    bool pad = ImGui::GetCurrentContext()->NavCursorVisible;
+    bool hov = ImGui::IsItemHovered(), foc = ImGui::IsItemFocused() && pad;
+    bool lit = foc || (hov && !pad);  // (the selection: the controller's row, or the mouse's)
+    float vw = fmaxf(w * 0.36f, 150 * k), vx = p.x + w - vw;  // the value's side
+    bool by_mouse = clicked && hov && ImGui::IsMouseReleased(ImGuiMouseButton_Left);
     int step = clicked && !off ? 2 : 0;
+    if (by_mouse && !off) {  // (a click on the value's side: the arrow there, or a switch's side)
+        float mx = ImGui::GetIO().MousePos.x;
+        if (kind == K_ARROWS && mx >= vx) step = mx < vx + vw * 0.33f ? -1 : 1;
+        if (kind == K_SWITCH && mx >= vx) step = (mx >= vx + vw * 0.5f) != (sel > 0) ? 2 : 0;
+    }
     g_held = false;
-    // The controller and the keys move across the grid with left / right too, so a value (arrows) changes in two steps:
-    // A (Enter) on its tile starts changing it, left / right change it, A or B (Esc) again - or moving off it - ends.
-    // A switch or a check box flips with A; the mouse steps a value at once (the ‹ button back, the rest on).
-    ImGuiID id = ImGui::GetItemID();
-    if (g_edit == id && (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
-        g_edit = 0, g_edit_back = ImGui::GetFrameCount();  // (B ends the change, it doesn't close Settings: opt_busy)
-    if (g_edit == id && (!foc || off)) g_edit = 0;
-    bool by_mouse = clicked && ImGui::IsMouseReleased(ImGuiMouseButton_Left) && hov;
-    if (arrows && clicked && !by_mouse && !off) {
-        g_edit = g_edit == id ? 0 : id;
-        step = 0;
-    }
-    bool editing = g_edit == id;
-    if (editing) {
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft) ||
-            ImGui::IsKeyPressed(ImGuiKey_LeftArrow))
-            step = -1;
-        if (ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight) ||
-            ImGui::IsKeyPressed(ImGuiKey_RightArrow))
-            step = 1;
+    if (foc && !off) {
+        bool l = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickLeft) ||
+                 ImGui::IsKeyPressed(ImGuiKey_LeftArrow);
+        bool r = ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight) || ImGui::IsKeyPressed(ImGuiKey_GamepadLStickRight) ||
+                 ImGui::IsKeyPressed(ImGuiKey_RightArrow);
+        if (kind == K_SWITCH) {  // (left: off, right: on, as the switch's sides)
+            if ((l && sel > 0) || (r && sel == 0)) step = 2;
+        } else if (l || r)
+            step = l ? -1 : 1;
         for (ImGuiKey key : {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_GamepadLStickLeft,
-                             ImGuiKey_GamepadLStickRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow}) {
+                             ImGuiKey_GamepadLStickRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow})
             if (ImGui::GetKeyData(key)->DownDuration > 1.0f) g_held = true;
-            ImGui::SetKeyOwner(key, id);  // (not the grid's: the value's)
-        }
-        for (ImGuiKey key : {ImGuiKey_GamepadFaceRight, ImGuiKey_Escape})
-            ImGui::SetKeyOwner(key, id);  // (ImGui's own Back would take the cursor off the tile first)
+        // left / right belong to the row (navigation would otherwise try to move sideways)
+        for (ImGuiKey key : {ImGuiKey_GamepadDpadLeft, ImGuiKey_GamepadDpadRight, ImGuiKey_LeftArrow, ImGuiKey_RightArrow})
+            ImGui::SetKeyOwner(key, id);
     }
+    if (step && lit) g_pop_id = id, g_pop_t = 0;
     std::string d = desc ? desc : "";
-    if (foc) g_desc_focus = d, g_name_focus = label, g_hint = !arrows || off ? "" : editing ? "Left / right: change it.  Select again: done."
-                                                                           : "Select it to change it.";
+    if (foc) g_desc_focus = d, g_name_focus = label;
     if (hov) g_desc_hover = d, g_name_hover = label;
     if (g_desc_first.empty() && !d.empty()) g_desc_first = d, g_name_first = label;
-    if (foc && g_info_moving && q_bottom > ImGui::GetWindowPos().y + ImGui::GetWindowHeight()) ImGui::SetScrollHereY(1.0f);
-    ImDrawList *dl = ImGui::GetWindowDrawList();
+    if (lit) {  // (where the selection goes: in the rows' own coordinates)
+        g_have_target = true;
+        g_target_y = p.y - ImGui::GetWindowPos().y + ImGui::GetScrollY();
+    }
+
+    float a = off ? 0.45f : 1.0f, r = 7 * k, pad_x = 18 * k;
     ImVec2 q(p.x + w, p.y + h);
-    bool lit = (hov || foc) && !off;
-    float alpha = off ? 0.42f : 1.0f, r = 14 * k;
-    dl->AddRectFilled(p, q, clean::u32(lit ? clean::surface_hi : clean::surface), r);
-    dl->AddRect(p, q, clean::u32(lit ? clean::mix(clean::border, clean::text_faint, 0.5f) : clean::border), r, 0, fmaxf(1.0f, k));
-    if (foc) clean::focus_ring(dl, p, q, r, k);
-    // the name, at the top (two lines at most)
-    {
-        std::string n = label;
-        float nw = w - pad * 2;
-        ImVec2 z = clean::measure(clean::f_semibold, nfs, n.c_str(), nw);
-        while (z.y > nfs * 2.6f && n.size() > 4) n = n.substr(0, n.size() - 4) + "\xE2\x80\xA6", z = clean::measure(clean::f_semibold, nfs, n.c_str(), nw);
-        clean::draw_text(dl, clean::f_semibold, nfs, ImVec2(p.x + pad, p.y + pad - 2 * k), clean::u32(clean::text, alpha), n.c_str(), nw);
-    }
-    // along the bottom: the value on the left, the control on the right
-    float cy = q.y - pad - 13 * k, left = p.x + pad, right = q.x - pad, cw = 0;
-    ImU32 vcol = clean::u32(changed ? clean::gold : clean::text_dim, alpha);
-    if (check >= 0 && sw) {  // a switch, On / Off beside it
-        float sw_w = 46 * k, sw_h = 26 * k;
-        ImVec2 a(right - sw_w, cy - sw_h * 0.5f), b(right, cy + sw_h * 0.5f);
-        dl->AddRectFilled(a, b, clean::u32(check ? clean::accent : clean::border, alpha), sw_h * 0.5f);
-        dl->AddCircleFilled(ImVec2(check ? b.x - sw_h * 0.5f : a.x + sw_h * 0.5f, cy), sw_h * 0.5f - 3 * k, clean::u32(clean::text, alpha), 24);
-        const char *t = check ? "On" : "Off";
-        ImVec2 z = clean::measure(clean::f_semibold, vfs, t);
-        clean::draw_text(dl, clean::f_semibold, vfs, ImVec2(left, cy - z.y * 0.5f), clean::u32(check ? (changed ? clean::gold : clean::text) : clean::text_dim, alpha), t);
-        cw = sw_w;
-    } else if (check >= 0) {  // a check box
-        float z = 24 * k;
-        ImVec2 a(right - z, cy - z * 0.5f), b(right, cy + z * 0.5f);
-        if (check) {
-            dl->AddRectFilled(a, b, clean::u32(clean::accent, alpha), 6 * k);
-            clean::icon(dl, clean::I_CHECK, ImVec2((a.x + b.x) * 0.5f, cy), z * 0.95f, clean::u32(ImVec4(1, 1, 1, 1), alpha));
-        } else
-            dl->AddRect(a, b, clean::u32(clean::text_faint, alpha), 6 * k, 0, fmaxf(1.5f, 1.5f * k));
-        cw = z;
-    } else if (arrows) {  // two round buttons, ‹ and ›: a click on the left one steps back, anywhere else on
-        float br = 14 * k, ch = 5 * k, t = fmaxf(1.5f, 2 * k);
-        ImVec2 c0(right - br * 3 - 6 * k, cy), c1(right - br, cy);
-        bool on_left = ImGui::GetIO().MousePos.x < c0.x + br + 3 * k && ImGui::GetIO().MousePos.x > c0.x - br - 6 * k &&
-                       fabsf(ImGui::GetIO().MousePos.y - cy) < br + 6 * k;
-        if (by_mouse && !off) step = on_left ? -1 : 1;
-        ImU32 fill = clean::u32(editing ? clean::accent : lit ? clean::border : clean::mix(clean::surface, clean::border, 0.6f), alpha);
-        ImU32 acol = clean::u32(lit || editing ? clean::text : clean::text_dim, alpha);
-        dl->AddCircleFilled(c0, br, fill, 24);
-        dl->AddCircleFilled(c1, br, fill, 24);
-        dl->AddLine(ImVec2(c0.x + ch * 0.45f, cy - ch), ImVec2(c0.x - ch * 0.55f, cy), acol, t);
-        dl->AddLine(ImVec2(c0.x - ch * 0.55f, cy), ImVec2(c0.x + ch * 0.45f, cy + ch), acol, t);
-        dl->AddLine(ImVec2(c1.x - ch * 0.45f, cy - ch), ImVec2(c1.x + ch * 0.55f, cy), acol, t);
-        dl->AddLine(ImVec2(c1.x + ch * 0.55f, cy), ImVec2(c1.x - ch * 0.45f, cy + ch), acol, t);
-        cw = br * 4 + 6 * k;
-        vcol = clean::u32(changed ? clean::gold : clean::text, alpha);
-    }
-    if (!value_in.empty()) {
-        std::string v = clean::fit(clean::f_semibold, vfs, value_in, right - left - cw - (cw > 0 ? 12 * k : 0));
-        ImVec2 z = clean::measure(clean::f_semibold, vfs, v.c_str());
-        clean::draw_text(dl, clean::f_semibold, vfs, ImVec2(left, cy - z.y * 0.5f), vcol, v.c_str());
+    // the row: its fill and edge, the value's side darker
+    g_split.SetCurrentChannel(dl, CH_FILL);
+    dl->AddRectFilled(p, q, u32(hov && !lit ? row_hot : row_fill, a), r);
+    dl->AddRectFilled(ImVec2(vx, p.y), q, u32(row_value, a), r, ImDrawFlags_RoundCornersRight);
+    dl->AddLine(ImVec2(vx, p.y + 1), ImVec2(vx, q.y - 1), u32(line, 0.8f * a), fmaxf(1, k));
+    dl->AddRect(p, q, u32(line, a), r, 0, fmaxf(1, 1.3f * k));
+    // the words
+    g_split.SetCurrentChannel(dl, CH_WORDS);
+    float lpx = label_px(), vpx = value_px(), cy = p.y + h * 0.5f;
+    std::string name = fit(lpx, label, vx - p.x - pad_x - 12 * k);
+    ImVec2 lz = measure(lpx, name.c_str());
+    if (lit) dl->AddCircleFilled(ImVec2(p.x + 10 * k, cy), 4 * k, u32(yellow, a), 12);
+    draw_text(dl, lpx, ImVec2(p.x + pad_x, cy - lz.y * 0.5f), u32(text, a), name.c_str());
+    // the value: ink on the yellow plate when selected
+    ImU32 vcol = lit ? u32(ink, a) : u32(changed ? look::changed : text, a);
+    float as = 6 * k;
+    if (kind == K_SWITCH) {  // its two sides, Off and On: the chosen one filled
+        const char *side[2] = {"Off", "On"};
+        for (int i = 0; i < 2; i++) {
+            ImVec2 sa(vx + vw * 0.5f * i + 4 * k, p.y + 4 * k), sb(vx + vw * 0.5f * (i + 1) - 4 * k, q.y - 4 * k);
+            bool on = (sel > 0) == (i == 1);
+            if (on) dl->AddRectFilled(sa, sb, u32(lit ? red : red_dark, a), 5 * k);
+            ImVec2 z = measure(vpx, side[i]);
+            draw_text(dl, vpx, ImVec2((sa.x + sb.x - z.x) * 0.5f, cy - z.y * 0.5f), on ? u32(text, a) : lit ? u32(ink, 0.55f * a) : u32(dim, a),
+                      side[i]);
+        }
+    } else if (kind == K_CHECK || kind == K_RADIO) {  // a box (or a ring) at the right, the value before it
+        float s = 11 * k;
+        ImVec2 c(q.x - pad_x - s, cy);
+        ImU32 mark = lit ? u32(ink, a) : u32(yellow, a);
+        if (kind == K_CHECK) {
+            dl->AddRect(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), lit ? u32(ink, a) : u32(dim, a), 3 * k, 0, fmaxf(1.5f, 2 * k));
+            if (sel > 0) {
+                dl->AddLine(ImVec2(c.x - s * 0.55f, c.y), ImVec2(c.x - s * 0.1f, c.y + s * 0.45f), mark, fmaxf(2, 3 * k));
+                dl->AddLine(ImVec2(c.x - s * 0.1f, c.y + s * 0.45f), ImVec2(c.x + s * 0.6f, c.y - s * 0.5f), mark, fmaxf(2, 3 * k));
+            }
+        } else {
+            dl->AddCircle(c, s, lit ? u32(ink, a) : u32(dim, a), 20, fmaxf(1.5f, 2 * k));
+            if (sel > 0) dl->AddCircleFilled(c, s * 0.55f, mark, 16);
+        }
+        if (!value.empty()) {
+            std::string v = fit(vpx, value, vw - pad_x * 2 - s * 2 - 8 * k);
+            ImVec2 z = measure(vpx, v.c_str());
+            draw_text(dl, vpx, ImVec2(vx + pad_x * 0.7f, cy - z.y * 0.5f), vcol, v.c_str());
+        }
+    } else if (kind == K_ARROWS) {  // ◂ value ▸
+        arrow(dl, ImVec2(vx + 14 * k, cy), as, -1, lit ? u32(ink, a) : u32(text, 0.8f * a));
+        arrow(dl, ImVec2(q.x - 14 * k, cy), as, 1, lit ? u32(ink, a) : u32(text, 0.8f * a));
+        std::string v = fit(vpx, value, vw - 52 * k);
+        ImVec2 z = measure(vpx, v.c_str());
+        draw_text(dl, vpx, ImVec2(vx + (vw - z.x) * 0.5f, cy - z.y * 0.5f), vcol, v.c_str());
+    } else {  // a value as it is (an action's: a ▸ when it has none)
+        if (!value.empty()) {
+            std::string v = fit(vpx, value, vw - 30 * k);
+            ImVec2 z = measure(vpx, v.c_str());
+            draw_text(dl, vpx, ImVec2(vx + (vw - z.x) * 0.5f, cy - z.y * 0.5f), lit ? vcol : u32(changed ? look::changed : dim, a), v.c_str());
+        } else if (kind == K_ACTION)
+            arrow(dl, ImVec2(q.x - 14 * k, cy), as, 1, lit ? u32(ink, a) : u32(text, 0.8f * a));
     }
     ImGui::PopID();
     return step;
 }
 
 bool opt_toggle(const char *label, bool *v, bool def, const char *desc) {
-    g_as_switch = true;
-    if (!row(label, "", *v != def, desc, true, false, *v)) return false;  // (any step flips it)
+    if (!row(label, "", *v != def, desc, K_SWITCH, *v)) return false;  // (any step flips it)
     *v = !*v;
     return true;
 }
 
 bool opt_check(const char *label, bool on, const char *value, const char *desc, bool upper) {
-    return row(label, value ? value : "", false, desc, upper, false, on) == 2;
+    (void)upper;
+    return row(label, value ? value : "", false, desc, K_CHECK, on) == 2;
 }
 
 bool opt_choice(const char *label, int *v, const char *const *names, int n, int def, const char *desc, bool wrap) {
     int cur = *v >= 0 && *v < n ? *v : 0;
-    float widest = 0;
-    for (int i = 0; i < n; i++) widest = fmaxf(widest, ImGui::CalcTextSize(names[i]).x);
-    int step = row(label, names[cur], cur != def, desc, true, true, -1, widest);
+    int step = row(label, names[cur], cur != def, desc, K_ARROWS);
     if (!step) return false;
     int nv = cur + (step == 2 ? 1 : step);
     nv = wrap ? (nv + n) % n : nv < 0 ? 0 : nv >= n ? n - 1 : nv;
@@ -382,7 +242,7 @@ bool opt_choice(const char *label, int *v, const char *const *names, int n, int 
 bool opt_slider(const char *label, float *v, float lo, float hi, float step, float def, const char *fmt, const char *desc) {
     char buf[32];
     snprintf(buf, sizeof buf, fmt, *v);
-    int s = row(label, buf, fabsf(*v - def) > step * 0.01f, desc, true, true);
+    int s = row(label, buf, fabsf(*v - def) > step * 0.01f, desc, K_ARROWS);
     if (!s) return false;
     float eps = step * 0.01f, n = roundf(*v / step) * step + (s == 2 ? step : s * step);
     if (s == 2 && n > hi + eps) n = lo;  // (A / click past the top wraps to the bottom; left / right stop at the ends)
@@ -395,7 +255,7 @@ bool opt_int(const char *label, int *v, int lo, int hi, int step, int def, const
     char buf[48];
     if (lo_name && *v == lo) snprintf(buf, sizeof buf, "%s", lo_name);
     else snprintf(buf, sizeof buf, fmt, *v);
-    int s = row(label, buf, *v != def, desc, true, true);
+    int s = row(label, buf, *v != def, desc, K_ARROWS);
     if (!s) return false;
     int d = s == 2 ? step : s * step * (g_held && hi - lo > 40 * step ? 10 : 1);
     int n = *v + d;
@@ -406,30 +266,15 @@ bool opt_int(const char *label, int *v, int lo, int hi, int step, int def, const
     return true;
 }
 
-bool opt_button(const char *label, const char *desc) { return row(label, "", false, desc) == 2; }
+bool opt_button(const char *label, const char *desc) { return row(label, "", false, desc, K_ACTION) == 2; }
 
 bool opt_radio(const char *label, bool selected, const char *desc) {
-    bool off = g_next_disabled;
-    bool chosen = row(label, "", false, desc) == 2;
-    ImVec2 a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
-    if (g_clean) {  // (a ring at the tile's bottom right, filled when chosen)
-        float k = clean_k(), rr = 11 * k, cx = b.x - 18 * k - rr, cy = b.y - 18 * k - 13 * k;
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        ImU32 col = clean::u32(selected ? clean::accent : clean::text_faint, off ? 0.42f : 1.0f);
-        dl->AddCircle(ImVec2(cx, cy), rr, col, 24, fmaxf(1.5f, 2 * k));
-        if (selected) dl->AddCircleFilled(ImVec2(cx, cy), rr * 0.55f, col, 24);
-        return chosen && !selected;
-    }
-    float r = ImGui::GetFontSize() * 0.32f, cx = b.x - 16 * g_scale - r, cy = (a.y + b.y) * 0.5f;
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    ImU32 col = off ? IM_COL32(150, 160, 178, 255) : selected ? kAccent : theme::u32(theme::mp_line);
-    dl->AddCircle(ImVec2(cx, cy), r, col, 0, 2.0f);
-    if (selected) dl->AddCircleFilled(ImVec2(cx, cy), r * 0.55f, col);
-    return chosen && !selected;
+    return row(label, "", false, desc, K_RADIO, selected) == 2 && !selected;
 }
 
 bool opt_action(const char *label, const char *value, const char *desc, bool upper) {
-    return row(label, value ? value : "", false, desc, upper) == 2;
+    (void)upper;
+    return row(label, value ? value : "", false, desc, K_ACTION) == 2;
 }
 
 static ImGuiID g_text_editing;  // the text row turned into a field (one at a time)
@@ -437,46 +282,32 @@ bool opt_text_editing(const char *label) { return g_text_editing && g_text_editi
 
 bool opt_text(const char *label, char *buf, size_t cap, const char *hint, const char *desc) {
     ImGuiID &editing = g_text_editing;
-    static int focus;        // frames left to give it the keyboard focus
+    static int focus;  // frames left to give it the keyboard focus
     ImGuiID id = ImGui::GetID(label);
     if (editing != id) {
-        // (a long text: as much as fits beside the label, then "..." - the whole of it shows while it's edited)
-        std::string shown = buf[0] ? buf : (hint ? hint : "");
-        float maxw = ImGui::GetContentRegionAvail().x * 0.55f, fs = ImGui::GetFontSize();
-        ImFont *font = ImGui::GetFont();
-        if (font->CalcTextSizeA(fs, FLT_MAX, 0, shown.c_str()).x > maxw) {
-            const char *rest = NULL;
-            float dots = font->CalcTextSizeA(fs, FLT_MAX, 0, "...").x;
-            font->CalcTextSizeA(fs, fmaxf(maxw - dots, 0), 0, shown.c_str(), NULL, &rest);
-            shown = std::string(shown.c_str(), rest) + "...";
-        }
-        if (row(label, shown, false, desc) == 2) editing = id, focus = 2;
+        std::string shown = buf[0] ? buf : (hint ? hint : "");  // (cut short on its row: all of it while it's edited)
+        if (row(label, shown, false, desc, K_PLAIN) == 2) editing = id, focus = 2;
         return false;
     }
+    // being typed into: the row with a field on its value's side
     ImGui::PushID(label);
-    ImVec2 p0;
-    if (g_clean) {  // (the field along the bottom of its tile, the name over it: the tile keeps its size in the grid)
-        float k = clean_k(), pad = 18 * k, r = 14 * k;
-        grid_place();
-        p0 = ImGui::GetCursorScreenPos();
-        ImVec2 q(p0.x + g_tile_w, p0.y + g_tile_h);
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(p0, q, clean::u32(clean::surface_hi), r);
-        clean::focus_ring(dl, p0, q, r, k);
-        clean::draw_text(dl, clean::f_semibold, 17 * k, ImVec2(p0.x + pad, p0.y + pad - 2 * k), clean::u32(clean::text), label,
-                         g_tile_w - pad * 2);
-        ImGui::SetCursorScreenPos(ImVec2(p0.x + pad, q.y - pad - ImGui::GetFrameHeight() + 4 * k));
-        ImGui::SetNextItemWidth(g_tile_w - pad * 2);
-    } else
-        ImGui::SetNextItemWidth(-1);
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    p.x += gutter();
+    float w = g_rows_w - gutter(), h = row_h(), vw = fmaxf(w * 0.36f, 150 * k), vx = p.x + w - vw, r = 7 * k;
+    g_split.SetCurrentChannel(dl, CH_FILL);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(red), r);
+    dl->AddRectFilled(ImVec2(vx, p.y), ImVec2(p.x + w, p.y + h), u32(yellow), r, ImDrawFlags_RoundCornersRight);
+    g_split.SetCurrentChannel(dl, CH_WORDS);
+    ImVec2 lz = measure(label_px(), label);
+    draw_text(dl, label_px(), ImVec2(p.x + 18 * k, p.y + (h - lz.y) * 0.5f), u32(text), label);
+    ImGui::SetCursorScreenPos(ImVec2(vx + 4 * k, p.y + (h - ImGui::GetFrameHeight()) * 0.5f));
+    ImGui::SetNextItemWidth(vw - 8 * k);
     if (focus > 0) ImGui::SetKeyboardFocusHere(), focus--;
     bool done = ui_input_text("##text", buf, cap, ImGuiInputTextFlags_EnterReturnsTrue, hint, label);
     bool field_focused = ImGui::IsItemFocused(), field_active = ImGui::IsItemActive();
-    if (g_clean) {
-        ImGui::SetCursorScreenPos(p0);
-        ImGui::Dummy(ImVec2(g_tile_w, g_tile_h));
-        grid_placed();
-    }
+    ImGui::SetCursorScreenPos(ImVec2(p.x - gutter(), p.y));
+    ImGui::Dummy(ImVec2(w + gutter(), h));
     if (field_focused) g_desc_focus = desc ? desc : "", g_name_focus = label;
     if (done || ui_input_text_cancelled() || (focus == 0 && !field_active && !osk_is_open())) editing = 0;
     ImGui::PopID();
@@ -484,69 +315,65 @@ bool opt_text(const char *label, char *buf, size_t cap, const char *hint, const 
 }
 
 void opt_end(void) {
-    draw_arrow_rows();
+    ImGuiWindow *win = ImGui::GetCurrentWindow();
+    ImDrawList *dl = ImGui::GetWindowDrawList();
+    // the selection: a red row with a yellow plate on its value's side, eased to the selected row (or the mouse's)
+    g_split.SetCurrentChannel(dl, CH_SELECT);
+    float e = ease();
+    if (g_have_target) {
+        if (!g_hl_shown) g_hl_y = g_target_y, g_hl_shown = true;  // (a page's first: there at once)
+        g_hl_y += (g_target_y - g_hl_y) * e;
+        g_hl_alpha += (1 - g_hl_alpha) * e;
+    } else
+        g_hl_alpha += (0 - g_hl_alpha) * e;
+    if (g_hl_shown && g_hl_alpha > 0.02f) {
+        float x = win->Pos.x + gutter() - win->Scroll.x, y = win->Pos.y + g_hl_y - win->Scroll.y;
+        float w = g_rows_w - gutter(), h = row_h(), vw = fmaxf(w * 0.36f, 150 * k), vx = x + w - vw, r = 7 * k;
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(vx, y + h), u32(red, g_hl_alpha), r, ImDrawFlags_RoundCornersLeft);
+        g_pop_t += ImGui::GetIO().DeltaTime;
+        float pop = 1 + 0.07f * powf(fmaxf(0, 1 - g_pop_t / 0.14f), 2);
+        ImVec2 c(vx + vw * 0.5f, y + h * 0.5f), half(vw * 0.5f * pop + 1 * k, h * 0.5f * pop + 1 * k);
+        ImVec2 a(c.x - half.x, c.y - half.y), b(c.x + half.x, c.y + half.y);
+        dl->AddRectFilled(ImVec2(a.x - 3 * k, a.y - 3 * k), ImVec2(b.x + 3 * k, b.y + 3 * k), u32(ink, g_hl_alpha), r + 3 * k);
+        dl->AddRectFilled(ImVec2(a.x - 1.5f * k, a.y - 1.5f * k), ImVec2(b.x + 1.5f * k, b.y + 1.5f * k), u32(text, g_hl_alpha), r + 1.5f * k);
+        dl->AddRectFilledMultiColor(a, b, u32(yellow, g_hl_alpha), u32(yellow, g_hl_alpha), u32(yellow_lo, g_hl_alpha),
+                                    u32(yellow_lo, g_hl_alpha));
+    }
+    g_split.Merge(dl);
+    // the scroll mark: a yellow bar along the rows' left, as long as the part shown
+    if (win->ScrollMax.y > 0) {
+        float top = win->Pos.y + 4 * k, bottom = win->Pos.y + win->Size.y - 4 * k, len = bottom - top;
+        float vis = win->Size.y / (win->Size.y + win->ScrollMax.y), at = win->Scroll.y / win->ScrollMax.y;
+        float x = win->Pos.x + 4 * k;
+        dl->AddRectFilled(ImVec2(x, top), ImVec2(x + 3 * k, bottom), u32(line, 0.5f), 2 * k);
+        float t0 = top + (len - len * vis) * at;
+        dl->AddRectFilled(ImVec2(x, t0), ImVec2(x + 3 * k, t0 + len * vis), u32(yellow), 2 * k);
+    }
     ImGui::PopStyleVar();
     if (const char *t = getenv("LARECOMP_OPT_SCROLL")) ImGui::SetScrollY(ImGui::GetScrollMaxY() * (float)atof(t));  // (test)
     ImGui::EndChild();
-    if (g_clean) {  // the bar under the grid: the hovered tile's name and explanation, else the selected one's
-        bool pad = ImGui::GetCurrentContext()->NavCursorVisible;  // (the controller's tile while its cursor shows)
-        if (pad && !g_desc_focus.empty()) g_desc_shown = g_desc_focus, g_name_shown = g_name_focus;
-        else if (!g_desc_hover.empty()) g_desc_shown = g_desc_hover, g_name_shown = g_name_hover, g_hint = "";
-        else if (!g_desc_focus.empty()) g_desc_shown = g_desc_focus, g_name_shown = g_name_focus;
-        else if (g_desc_shown.empty()) g_desc_shown = g_desc_first, g_name_shown = g_name_first;
-        float k = clean_k();
-        ImVec2 p = ImGui::GetCursorScreenPos();
-        ImVec2 q(p.x + ImGui::GetContentRegionAvail().x, p.y + g_info_h);
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        dl->AddRectFilled(p, q, clean::u32(clean::mix(clean::bg, clean::surface, 0.55f)), 14 * k);
-        dl->AddRect(p, q, clean::u32(clean::border), 14 * k, 0, fmaxf(1.0f, k));
-        if (!g_desc_shown.empty()) {
-            dl->PushClipRect(p, q, true);
-            float x = p.x + 24 * k, y = p.y + 16 * k;
-            clean::draw_text(dl, clean::f_semibold, 15 * k, ImVec2(x, y), clean::u32(clean::text), g_name_shown.c_str());
-            if (g_hint[0] && pad) {
-                ImVec2 z = clean::measure(clean::f_regular, 14 * k, g_hint);
-                clean::draw_text(dl, clean::f_regular, 14 * k, ImVec2(q.x - 24 * k - z.x, y), clean::u32(clean::gold), g_hint);
-            }
-            clean::draw_text(dl, clean::f_regular, 15 * k, ImVec2(x, y + 15 * k * 1.3f + 4 * k), clean::u32(clean::text_dim),
-                             g_desc_shown.c_str(), q.x - p.x - 48 * k);
-            dl->PopClipRect();
-        }
-        ImGui::Dummy(ImVec2(q.x - p.x, g_info_h - 1));
-        ImGui::PopID();
-        return;
-    }
-    // the description: the hovered row (mouse) wins, else the selected one (controller), else the last shown
-    if (!g_desc_hover.empty()) g_desc_shown = g_desc_hover;
-    else if (!g_desc_focus.empty()) g_desc_shown = g_desc_focus;
-    else if (g_desc_shown.empty()) g_desc_shown = g_desc_first;
+    // the explanation: the controller's row while its cursor shows, else the mouse's, else the last shown
+    bool pad = ImGui::GetCurrentContext()->NavCursorVisible;
+    if (pad && !g_desc_focus.empty()) g_desc_shown = g_desc_focus, g_name_shown = g_name_focus;
+    else if (!g_desc_hover.empty()) g_desc_shown = g_desc_hover, g_name_shown = g_name_hover;
+    else if (!g_desc_focus.empty()) g_desc_shown = g_desc_focus, g_name_shown = g_name_focus;
+    else if (g_desc_shown.empty()) g_desc_shown = g_desc_first, g_name_shown = g_name_first;
     ImGui::SameLine(0, 0);
     ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-    float gap = 24 * g_scale;
-    {   // the description in a pause-screen panel: a cut-corner frame with the dot grid behind
-        ImDrawList *dl = ImGui::GetWindowDrawList();
-        ImVec2 a(p.x + gap, p.y + 2 * g_scale), b(p.x + avail.x - 2 * g_scale, p.y + avail.y - 2 * g_scale);
-        float cut = 22 * g_scale;
-        theme::chamfer_fill(dl, a, b, cut, IM_COL32(232, 240, 252, 235));
-        theme::dot_grid(dl, a, b, 22 * g_scale, theme::u32(theme::mp_line, 0.10f));
-        theme::chamfer_line(dl, a, b, cut, theme::u32(theme::mp_line, 0.70f), 1.5f * g_scale);
-        float in = 6 * g_scale;  // (a second, fainter line inside, as the game's frames)
-        theme::chamfer_line(dl, ImVec2(a.x + in, a.y + in), ImVec2(b.x - in, b.y - in), cut - in * 0.4f,
-                            theme::u32(theme::mp_line, 0.22f), 1.0f);
+    if (!g_desc_shown.empty() && avail.x > 120 * k) {  // a card at the right, its top a little down (the game above it)
+        float gap = 26 * k, x0 = p.x + gap, x1 = p.x + avail.x, y0 = p.y + avail.y * 0.14f, y1 = p.y + avail.y, r = 10 * k;
+        dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), u32(card), r);
+        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + 6 * k), u32(red), r, ImDrawFlags_RoundCornersTop);
+        dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), u32(line), r, 0, fmaxf(1, 1.3f * k));
+        float pad_x = 22 * k, tw = x1 - x0 - pad_x * 2, y = y0 + 20 * k, tpx = 28 * k, dpx = 21 * k;
+        dl->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1 - 10 * k), true);
+        draw_text(dl, tpx, ImVec2(x0 + pad_x, y), u32(text), g_name_shown.c_str(), tw);
+        y += measure(tpx, g_name_shown.c_str(), tw).y + 8 * k;
+        draw_text(dl, dpx, ImVec2(x0 + pad_x, y), u32(text, 0.92f), g_desc_shown.c_str(), tw);
+        dl->PopClipRect();
     }
-    ImGui::SetCursorScreenPos(ImVec2(p.x + gap, p.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(26 * g_scale, 18 * g_scale));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-    ImGui::BeginChild("##desc", ImVec2(0, avail.y), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoNav);
-    ImGui::PopStyleColor();
-    ImGui::PopStyleVar();
-    ImGui::SetWindowFontScale(1.3f);  // (the description reads at a glance)
-    ImGui::PushTextWrapPos(0);
-    ImGui::PushStyleColor(ImGuiCol_Text, theme::mp_text);
-    ImGui::TextUnformatted(g_desc_shown.c_str());
-    ImGui::PopStyleColor();
-    ImGui::PopTextWrapPos();
-    ImGui::SetWindowFontScale(1.0f);
-    ImGui::EndChild();
+    ImGui::Dummy(ImVec2(avail.x, avail.y));
+    ImGui::PopStyleVar();  // (the page's slide: its alpha)
     ImGui::PopID();
 }

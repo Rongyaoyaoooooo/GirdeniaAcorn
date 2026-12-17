@@ -234,7 +234,26 @@ void rt_projection_device32(Cpu *c) {
     if (!g_guest.a32) return;
     float *m = (float *)(uintptr_t)(GUEST_WINDOW + c->r[2]);  // (row-major: m[0] = m00, m[5] = m11)
     const float base = 16.0f / 9.0f;
-    if (!(m[0] != 0) || fabsf(fabsf(m[5] / m[0]) / base - 1) > 1e-3f) return;
+    if (!(m[0] != 0)) return;
+    // The scenery behind the course - the distant view, with its own camera - is drawn with a flicker: its projection
+    // offset a hair one way, then the other, every frame (row 0 / 1's z terms, m02 / m12: +-0.0003 / 0.0005, half a
+    // pixel of the Switch's 1080 lines - there a blur; the Wii U game's DistantViewMgr::calcView_ adds it too, and its
+    // recompilation scales it down). Drawn at 4K or 5K it shook by a pixel and more - the title screen's tree, hills and
+    // blocks vibrating behind the steady course (user, 2026-12-16). A perspective projection whose offsets swing back and
+    // forth gets their middle: each frame's averaged with the one before (a steady one stays as it is) - whatever its
+    // shape (one rt_persp_set32 made wide arrives here wide).
+    if (m[15] == 0 && c->r[2] == c->r[0] + 8) {
+        static struct { uint32_t obj; float m2, m6; } last[32];
+        static int next;
+        int i = 0;
+        while (i < 32 && last[i].obj != c->r[0]) i++;
+        float m2 = m[2], m6 = m[6];
+        if (i < 32 && fabsf(m2 - last[i].m2) < 4e-3f && fabsf(m6 - last[i].m6) < 4e-3f)
+            m[2] = (m2 + last[i].m2) * 0.5f, m[6] = (m6 + last[i].m6) * 0.5f;
+        if (i == 32) i = next, next = (next + 1) % 32, last[i].obj = c->r[0];
+        last[i].m2 = m2, last[i].m6 = m6;
+    }
+    if (fabsf(fabsf(m[5] / m[0]) / base - 1) > 1e-3f) return;
     if (m[15] == 1.0f && m[14] == 0.0f) {  // (orthographic: the 1280 x 720 and 1920 x 1080 screens' own stay)
         float w = 2.0f / fabsf(m[0]);
         if (fabsf(w - 1280.0f) < 0.5f || fabsf(w - 1920.0f) < 0.5f) return;
@@ -247,23 +266,6 @@ void rt_projection_device32(Cpu *c) {
             left--, LOG("[proj] frame %llu this %#x m %#x: %g %g %g %g | %g %g %g %g | %g %g\n",
                         (unsigned long long)renderer_present_count(), c->r[0], c->r[2], m[0], m[1], m[2], m[3], m[4], m[5],
                         m[6], m[7], m[14], m[15]);
-    }
-    // The scenery behind the course - the distant view, with its own camera - is drawn with a flicker: its projection
-    // offset a hair one way, then the other, every frame (row 0 / 1's z terms, m02 / m12: +-0.0003 / 0.0005, half a
-    // pixel of the Switch's 1080 lines - there a blur; the Wii U game's DistantViewMgr::calcView_ adds it too, and its
-    // recompilation scales it down). Drawn at 4K or 5K it shook by a pixel and more - the title screen's tree, hills and
-    // blocks vibrating behind the steady course (user, 2026-12-16). A perspective projection whose offsets swing back and
-    // forth gets their middle: each frame's averaged with the one before (a steady one stays as it is).
-    if (m[15] == 0 && c->r[2] == c->r[0] + 8) {
-        static struct { uint32_t obj; float m2, m6; } last[32];
-        static int next;
-        int i = 0;
-        while (i < 32 && last[i].obj != c->r[0]) i++;
-        float m2 = m[2], m6 = m[6];
-        if (i < 32 && fabsf(m2 - last[i].m2) < 4e-3f && fabsf(m6 - last[i].m6) < 4e-3f)
-            m[2] = (m2 + last[i].m2) * 0.5f, m[6] = (m6 + last[i].m6) * 0.5f;
-        if (i == 32) i = next, next = (next + 1) % 32, last[i].obj = c->r[0];
-        last[i].m2 = m2, last[i].m6 = m6;
     }
     float shape = view_shape();
     if (c->r[2] == c->r[0] + 8) {  // (the projection's own matrix: remembered, to be made again for a new shape)
@@ -279,6 +281,21 @@ void rt_projection_device32(Cpu *c) {
         logged = shape;
     }
 }
+// The world map and the title (2026-12-16, user: at 21:9 the map's left side was missing until Toad walked over there):
+// their camera's perspective projection is set every frame - sead::PerspectiveProjection::set (main 0xb0c42c: this r0,
+// near s0, far s1, fovy s2, aspect s3; tools/gen32.py HOOKS) with the 16:9 aspect - and the game culls the map's
+// pieces to that 16:9 view before the matrix reaches rt_projection_device32 to be widened: past the 16:9 view the
+// window showed the water under the land, jagged, and no trees or flowers. The aspect is made the window's as it's set
+// (the Wii U game's recompilation does the same: its PerspectiveProjection::set and constructor hooks), so the matrix
+// and everything the game works out from the projection are the window's (and the device hook, seeing no 16:9 matrix,
+// leaves it as it is). The vertical field of view stays: more to the sides, as everywhere.
+void rt_persp_set32(Cpu *c) {
+    if (!g_guest.a32) return;
+    float *s = (float *)c->v, shape = view_shape();
+    const float base = 16.0f / 9.0f;
+    if (shape != 1.0f && fabsf(s[3] / base - 1) < 1e-3f) s[3] = base * shape;
+}
+
 // A wider window's course: the course's camera shows the window's width (above), but what the game draws and wakes is
 // what its BgScrollMgr says is on screen - the camera's 16:9 view in the area, made again each frame from the camera
 // (main 0x9fc54c: 398.22 x 224 units times the zoom): the tiles past it weren't drawn (1-1's ground ended a tile past

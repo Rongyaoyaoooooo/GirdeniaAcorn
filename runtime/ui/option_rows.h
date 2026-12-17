@@ -42,6 +42,12 @@ void opt_desc_refresh(void);
 // rows after this sit one step in (+1) or back out (-1): options that belong to the row above
 void opt_indent(int step);
 void opt_end(void);
+// The start screen's Settings (launcher.mm, 2026-12-16): its pages as a grid of big plain tiles across the window - a
+// setting's name, its value or switch - and the selected one's explanation in a bar under them, in clean_ui.h's look. Set around menu_tabs_draw; the in-game menu keeps the game's look.
+void opt_set_clean(bool on);
+bool opt_is_clean(void);
+// a tile's value being changed with left / right (or B just ended that): Settings' B / Esc mustn't go back
+bool opt_busy(void);
 // the next page's first row takes the controller's cursor (Down on the tab bar: ImGui's own pick across the nested
 // panes was unreliable - some tabs went to a row further down, some nowhere). Cleared by the next opt_begin / call.
 void opt_focus_first(bool on);

@@ -54,8 +54,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   computer
 - Fast-forward (the right stick pressed in, or the key left of 1), with its speed in the Gameplay tab
 - Shaders built ahead of time, so nothing hitches the first time it's drawn
-- A clean start screen: the game starts only from **Play** (or straight away with `--play`); Settings, setup and the game
-  files from there
+- A clean start screen: the game starts only from **Play** (or straight away with `--play`); Settings (every setting as
+  a big tile across the screen), setup and the game files from there
 - Report a bug from inside Reluxe (F1 menu: Report a bug): your answers and the log go to
   [Issues](https://github.com/gminustwo/reluxe/issues) under your own GitHub account
 - Portable: everything it writes stays in its own folder

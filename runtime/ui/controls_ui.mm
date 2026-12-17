@@ -9,8 +9,7 @@
 
 #include "imgui.h"
 #include "theme.h"
-#include "clean_ui.h"
-#include "option_rows.h"
+#include "menu_look.h"
 
 extern "C" {
 #include "../glyphs.h"
@@ -18,9 +17,9 @@ extern "C" {
 #include "../settings.h"
 }
 
-// the chosen button's color: the game's gold in game, the start screen's red in its Settings (option_rows.h opt_set_clean)
-static ImVec4 chosen_col(void) { return opt_is_clean() ? clean::accent : theme::frame_on; }
-static ImVec4 changed_col(void) { return opt_is_clean() ? clean::gold : theme::heading; }
+// the chosen button's color and a binding not the default's (menu_look.h)
+static ImVec4 chosen_col(void) { return look::red; }
+static ImVec4 changed_col(void) { return look::yellow; }
 
 static const char *keys_name(const int *k, int n, char *buf, size_t size) {  // "E + 1"
     size_t at = 0;

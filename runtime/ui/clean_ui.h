@@ -1,7 +1,7 @@
 // The start screen's look (runtime/ui/launcher.mm, 2026-12-16): plain and quiet, as the Longshot and Wondershot
 // builders are - a dark window, flat cards with a hairline edge, white headings, gray explanations, one red button for
-// what to do next. Inter (OFL, shipped: third_party/fonts/Inter) for the words; the icons are drawn here. Reluxe's
-// in-game menu (menu.mm menu_render) is in it too; the game's own overlays (FPS, the Toad helper) keep theme.h's.
+// what to do next. Inter (OFL, shipped: third_party/fonts/Inter) for the words; the icons are drawn here. Settings,
+// there and in the game, has the menu's own look (menu_look.h).
 #pragma once
 #include <math.h>
 #include <string.h>
@@ -35,8 +35,8 @@ inline ImVec4 mix(const ImVec4 &a, const ImVec4 &b, float t) {
     return ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t);
 }
 
-// Inter at three weights in the ImGui context drawing now (NULL: ImGui's own): the start screen's and the in-game
-// menu's contexts each have their own font atlas, so each loads them (load_fonts) and sets these before it draws (use)
+// Inter at three weights in the ImGui context drawing now (NULL: ImGui's own): loaded into the start screen's font atlas
+// (load_fonts) and set before it draws (use)
 inline ImFont *f_regular = nullptr, *f_semibold = nullptr, *f_bold = nullptr;
 struct Fonts { ImFont *regular, *semibold, *bold; };
 inline void use(const Fonts &f) { f_regular = f.regular, f_semibold = f.semibold, f_bold = f.bold; }

@@ -143,13 +143,14 @@ static void map_view_return(void) {
     if (!said++) LOG("[input] Map View: B goes back to the map (the hidden Return button counted as shown)\n");
 }
 static void projections_frame(void);
+KThread *_Atomic g_present_thread;  // the game's thread that presents its frames (pads.c)
 void game_pace_present(int interval) {
     static int once;
+    g_present_thread = kernel_current_thread();
     game_ff_frame();
     // (not movie.c's movie_skip_frame: these games' HD videos are only the picture of the original's movie, which keeps the
     // time, the sound and the subtitles - ended by itself, the picture stood still under them. They skip movies themselves.)
     if (!once++) {
-        extern KThread *kernel_current_thread(void);
         KThread *t = kernel_current_thread();
         LOG("[pace] frames presented by thread %x\n", t ? t->handle : 0);
     }
@@ -319,6 +320,8 @@ void rt_bgscroll_wide32(Cpu *c) {
     if (!g_guest.a32) return;
     float kx = view_shape();
     uint32_t m = c->r[4];
+    extern uint32_t g_bgscroll;  // (steps.c)
+    g_bgscroll = m;
     if (!(kx > 1.0001f) || m < 0x10000000u || m >= 0xF0000000u || (m & 3)) return;
     bool screen = widen_box(m, 0x28, 0x2c, 0x30, 0x34, kx);
     widen_box(m, 0x38, 0x3c, 0x40, 0x44, kx);
@@ -409,7 +412,8 @@ static void projections_frame(void) {
 // off the game's own way: on the title screen the left stick's button held for at least three seconds while L + R
 // starts the game (Nabbit cheers); it lasts until the game is closed. With "Mid-air spin on the jump buttons" off (the
 // default), the stick's button is held for the player from the start until that L + R, and a quicker L + R waits
-// until it has been held long enough (6 s after the title's course loaded: the title takes a moment to take input).
+// until it has been held long enough (6 s of the game's own time - 360 of its steps, so the same at any speed, and in
+// two copies playing together - after the title's course loaded: the title takes a moment to take input).
 #define BTN_BIT(n) (1ull << (n))
 enum { GB_A = 0, GB_B, GB_X, GB_Y, GB_LSTICK, GB_RSTICK, GB_L, GB_R, GB_ZL, GB_ZR, GB_PLUS, GB_MINUS };
 // An L + R pressed sooner is kept and let through then (it was dropped: the player pressed again, or started some other
@@ -423,15 +427,15 @@ static void spin_switch_title_left(void) {
     LOG("[input] the game left the title without L + R: the mid-air spin on the jump buttons stays on\n");
 }
 static uint64_t spin_switch(uint64_t b) {
-    static int after;
+    static int after, steps;  // (steps: since the title's course loaded; once per step, as player 1's controller is read)
     int stage = g_spin_stage;
+    if (g_title_ns && steps < 360) steps++;
     if (stage == 2) return b;
     if (stage == 0 && g_settings.spin_midair) { g_spin_stage = 2; return b; }  // (the game's own spin, as it starts)
     b |= BTN_BIT(GB_LSTICK);
     uint64_t lr = BTN_BIT(GB_L) | BTN_BIT(GB_R);
-    uint64_t t0 = g_title_ns;
     if (stage == 0 && ((b & lr) == lr || g_spin_early)) {
-        if (!t0 || SDL_GetTicksNS() - t0 < 6000000000ull) {  // (not yet: kept for then)
+        if (steps < 360) {  // (not yet: kept for then)
             if ((b & lr) == lr && !g_spin_early) LOG("[input] L + R on the title: let through in a moment\n");
             g_spin_early = (b & lr) == lr || g_spin_early;
             return b & ~lr;

@@ -26,6 +26,7 @@ extern "C" {
 #include "../settings.h"
 #include "../nvn/dlss.h"
 #include "../nvn/fsr.h"
+#include "../hle/pads.h"
 #include "../hle/wiimote.h"
 #include "menu.h"
 void input_reset(void);
@@ -2201,6 +2202,19 @@ static void tab_controls_rows(void) {
                     "walk drifts off its line. 8 to 10 degrees is about a stick gate's notch. Off: the stick as it is.", "Off"))
             g_settings.straight_deg = deg, settings_save();
     }
+    opt_section("Co-op");
+    if (opt_toggle("Co-op controllers", &g_settings.coop_controllers, true,
+                   "With more than one controller connected, each is a player of its own: press any button on it and it "
+                   "is the next player's, up to four. They use the buttons set below. Off: only player 1's controller "
+                   "is used.")) settings_save();
+    {
+        static const char *const who[2] = {"Player 1", "Player 2"};
+        if (opt_choice("Keyboard plays as", &g_settings.keyboard_player, who, 2, 0,
+                       "Player 1: the keyboard and the first controller both play as player 1. Player 2: the keyboard is "
+                       "a player of its own, so two can play with one controller; more controllers are then players 3 "
+                       "and 4."))
+            settings_save();
+    }
     opt_section("Controls");
     controls_bindings_draw(ImGui::GetFontSize() / 34);
     opt_section("Menus");
@@ -2699,13 +2713,67 @@ static void toad_swap_button(ImGuiIO &io, float scale, int card) {
     ImGui::End();
 }
 
+// Co-op (runtime/hle/pads.c), over the running game: while the game waits for more controllers, which players are there
+// and what the missing ones do; for a few seconds, a controller that joined or left. In the menu's look.
+static const ImVec4 k_player_col[PADS_PLAYERS] = {  // (Mario, Luigi, Toadette, Toad)
+    {0.890f, 0.153f, 0.180f, 1}, {0.180f, 0.690f, 0.270f, 1}, {0.933f, 0.435f, 0.663f, 1}, {0.961f, 0.651f, 0.137f, 1}};
+static bool coop_shown(void) {
+    int want, have;
+    char t[96];
+    return pads_wanted(&want, &have) || pads_notice(t, sizeof t);
+}
+static void coop_draw(ImGuiIO &io) {
+    using namespace look;
+    f_big = g_gfonts.big, f_small = g_gfonts.small;
+    k = io.DisplaySize.y / 720.0f;
+    ImDrawList *dl = ImGui::GetForegroundDrawList();
+    int want = 0, have = 0;
+    char note[96];
+    if (pads_wanted(&want, &have)) {
+        const char *title = have + 1 == want ? "One more controller" : "More controllers needed";
+        char what[128];  // (B by what was used last: the key, or the controller's own name for it)
+        snprintf(what, sizeof what, "Press any button on each player's controller, or go back with %s",
+                 glyphs_last_device() == 1 /* GLYPH_DEV_KEYS */ ? bind_key_label(g_bind_key[BIND_MENU_BACK])
+                                                                : bind_label_family() == 2 ? "Circle" : "B");
+        float px = 30 * k, sx = 22 * k, pad = 26 * k, r = 24 * k, gap = 22 * k;
+        ImVec2 t = measure(px, title), s = measure(sx, what);
+        float w = fmaxf(fmaxf(t.x, s.x), want * (2 * r + gap) - gap) + 2 * pad, h = pad * 2 + t.y + s.y + 2 * r + 24 * k;
+        ImVec2 a((io.DisplaySize.x - w) * 0.5f, (io.DisplaySize.y - h) * 0.5f), b(a.x + w, a.y + h);
+        dl->AddRectFilled(a, b, u32(card), 14 * k);
+        dl->AddRect(a, b, u32(line), 14 * k, 0, fmaxf(1.0f, 2 * k));
+        draw_text(dl, px, ImVec2(a.x + (w - t.x) * 0.5f, a.y + pad), u32(yellow), title);
+        float x = a.x + (w - (want * (2 * r + gap) - gap)) * 0.5f + r, y = a.y + pad + t.y + 12 * k + r;
+        for (int p = 0; p < want; p++, x += 2 * r + gap) {
+            bool on = pads_connected(p);
+            char n[4];
+            snprintf(n, sizeof n, "%d", p + 1);
+            if (on) dl->AddCircleFilled(ImVec2(x, y), r, u32(k_player_col[p]), 40);
+            else dl->AddCircle(ImVec2(x, y), r, u32(dim), 40, fmaxf(1.0f, 3 * k));
+            ImVec2 z = measure(px, n);
+            draw_text(dl, px, ImVec2(x - z.x * 0.5f, y - z.y * 0.5f), u32(on ? text : dim), n);
+        }
+        draw_text(dl, sx, ImVec2(a.x + (w - s.x) * 0.5f, y + r + 12 * k), u32(text), what);
+    } else if (int p = pads_notice(note, sizeof note)) {
+        char full[128];
+        snprintf(full, sizeof full, "Player %d: %s", p + 1, note);
+        float px = 22 * k, pad = 14 * k, r = 8 * k;
+        ImVec2 t = measure(px, full);
+        float w = t.x + 2 * pad + 3 * r, h = t.y + pad;
+        ImVec2 a((io.DisplaySize.x - w) * 0.5f, io.DisplaySize.y - h - 28 * k), b(a.x + w, a.y + h);
+        dl->AddRectFilled(a, b, u32(card), h * 0.5f);
+        dl->AddCircleFilled(ImVec2(a.x + pad + r, (a.y + b.y) * 0.5f), r, u32(k_player_col[p]), 24);
+        draw_text(dl, px, ImVec2(a.x + pad + 3 * r, a.y + pad * 0.5f), u32(text), full);
+    }
+}
+
 void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
     const double tw = target_w, th = target_h;
     bool open = g_open.load();
     bool kbd = g_kbd.load() == 1;
     bool popup = achievements_popup_active(!open && !kbd);  // (one just earned: over the game, not over the menu)
     int toad_card = !open && !kbd ? game_toad_swap_shown() : 0;
-    if (!open && !kbd && !g_settings.show_fps && !popup && !toad_card) {
+    bool coop = !open && !kbd && coop_shown();
+    if (!open && !kbd && !g_settings.show_fps && !popup && !toad_card && !coop) {
         if (g_inited) { pthread_mutex_lock(&q_lock); q_events.clear(); pthread_mutex_unlock(&q_lock); }
         return;
     }
@@ -2767,6 +2835,7 @@ void menu_render(void *cmd, uint32_t target_w, uint32_t target_h) {
 
     if (popup && !open && !kbd) achievements_popup_draw(io.DisplaySize, g_menu_font, g_menu_font_big, scale);
     if (kbd) keyboard_draw(io, scale);
+    if (coop) coop_draw(io);
     ImGui::Render();
     g_text_busy = open && ui_text_busy();
     g_text_field = open && GImGui->PlatformImeData.WantVisible;  // (an InputText being edited this frame)

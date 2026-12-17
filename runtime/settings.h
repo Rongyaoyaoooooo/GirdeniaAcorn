@@ -99,6 +99,8 @@ typedef struct {
     float rumble_strength;  // rumble: 1 = 100%, 0..RUMBLE_STRENGTH_MAX (rumble.c)
     bool hd_rumble;      // HD rumble: the game's own vibration on a Switch Pro Controller / Joy-Con, a wired DualSense's
                          // haptics (rumble.c); off: the plain two motors on every controller
+    bool coop_controllers;  // local co-op: each controller after the first is the next player's (runtime/hle/pads.c)
+    int keyboard_player;    // the keyboard plays as: 0 player 1 (with the first controller), 1 player 2
     float deadzone[2];   // the left / right stick's dead zone, a share of full tilt (0..DEADZONE_MAX): runtime/hle/input.c
     int straight_deg;    // the left stick within this many degrees of straight up or down reads straight (0..STRAIGHT_MAX;
                          // 0 off): walking straight in the Classic scheme, where sideways turns (issue #59)

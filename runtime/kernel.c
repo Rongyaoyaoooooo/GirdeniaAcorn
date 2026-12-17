@@ -70,7 +70,7 @@ static void handle_close(uint32_t h) {
 // Threads blocked in WaitSynchronization; object signals wake only these (caller holds g_klock).
 static KThread *g_syncwaiters;
 
-static void wake(KThread *t) { t->wakes++; pthread_cond_signal(&t->cond); }  // (caller holds g_klock)
+static void wake(KThread *t) { t->wakes++; atomic_store(&t->asleep, false); pthread_cond_signal(&t->cond); }  // (caller holds g_klock)
 
 void kernel_signal(KObject *o) {
     // caller holds g_klock
@@ -181,7 +181,15 @@ static void set_prio(KThread *t, int prio) {
 
 // (end: the deadline on plat_now_ns's clock, for timeout_ns >= 0; the callers call again after a wake that didn't end
 // their wait, with the same ts and end)
+static bool kwait_(int64_t timeout_ns, const struct timespec *ts, uint64_t end);
 static bool kwait(int64_t timeout_ns, const struct timespec *ts, uint64_t end) {
+    KThread *t = t_cur;
+    if (t) atomic_store(&t->asleep, true);
+    bool r = kwait_(timeout_ns, ts, end);
+    if (t) atomic_store(&t->asleep, false);
+    return r;
+}
+static bool kwait_(int64_t timeout_ns, const struct timespec *ts, uint64_t end) {
     pthread_cond_t *cv = t_cur ? &t_cur->cond : &g_nothread_cond;
     uint64_t t0 = plat_now_ns();
     if (t_cur) {  // (asleep: awake again for the game in svc_entry's end)
@@ -485,6 +493,26 @@ void kernel_run_main(KThread *t, uint64_t x0, uint64_t x1, uint64_t x2, uint64_t
 
 Cpu *kernel_current_cpu(void) { return t_cur ? &t_cur->cpu : NULL; }
 KThread *kernel_current_thread(void) { return t_cur; }
+
+uint64_t kernel_settle(KThread *skip, KThread **late) {
+    uint64_t t0 = plat_now_ns(), now = t0;
+    *late = NULL;
+    kernel_host(true);  // (this thread is out of the way of those on its core)
+    for (;;) {
+        KThread *busy = NULL;
+        pthread_mutex_lock(&g_klock);
+        for (KThread *t = g_threads; t && !busy; t = t->anext)
+            if (t != t_cur && t != skip && t->core != 1 && t->started && !t->finished && !atomic_load(&t->asleep)) busy = t;
+        pthread_mutex_unlock(&g_klock);
+        now = plat_now_ns();
+        if (!busy || g_rt_unwind) break;
+        if (now - t0 > 2000000000ull) { *late = busy; break; }
+        if (now - t0 < 2000000) sched_yield();
+        else plat_sleep_until_ns(now + 200000);
+    }
+    kernel_host(false);
+    return now - t0;
+}
 
 // ------------------------------------------------------------------ mutex / condvar (Horizon semantics)
 // Mutex word: owner handle | WAITERS_BIT. Waiting threads sleep on the global cond and are handed ownership.
@@ -904,11 +932,13 @@ static void svc_impl(Cpu *c, uint32_t imm, uint64_t pc) {
                 t_cur->waits++;
                 if (t_cur->base) core_drop(t_cur);
                 atomic_store(&t_cur->running, 0);
+                atomic_store(&t_cur->asleep, true);
             }
             if (d < 200000) sched_yield();
             else plat_sleep_until_ns(now + d);
             g_blocked_ns += plat_now_ns() - now;
         }
+        if (t_cur) atomic_store(&t_cur->asleep, false);
         break;
     }
     case 0x0C: {  // GetThreadPriority(_, handle)

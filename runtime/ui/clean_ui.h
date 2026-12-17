@@ -336,6 +336,9 @@ inline void apply(ImGuiStyle &st, float s) {
     c[ImGuiCol_TextSelectedBg] = ImVec4(accent.x, accent.y, accent.z, 0.35f);
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.62f);
     c[ImGuiCol_TitleBg] = c[ImGuiCol_TitleBgActive] = bg;
+    for (ImGuiCol t : {ImGuiCol_Tab, ImGuiCol_TabHovered, ImGuiCol_TabSelected, ImGuiCol_TabSelectedOverline, ImGuiCol_TabDimmed,
+                       ImGuiCol_TabDimmedSelected, ImGuiCol_TabDimmedSelectedOverline})
+        c[t] = ImVec4(0, 0, 0, 0);  // (tabs: drawn as pills - menu.mm; ImGui's own line under them too)
     st.WindowRounding = st.PopupRounding = 14 * s;
     st.FrameRounding = 8 * s;
     st.WindowBorderSize = st.PopupBorderSize = 1;

@@ -105,7 +105,7 @@ static void ls_watch_start(void) {
 // The release tag this build is (also names the release files; Makefile / tools/bundle_macos.sh / make_dmg.sh read
 // it): v<major>.<minor>.<patch>; playtest builds add a letter (v0.1.0a). The start screen asks GitHub for the newest
 // release (runtime/update.c).
-#define LARECOMP_VERSION "v0.0.2d"
+#define LARECOMP_VERSION "v0.0.2e"
 extern "C" const char *rt_version(void) { return LARECOMP_VERSION; }  // (the log's first line: runtime/main.c)
 extern "C" void input_gamecube_update(void);  // runtime/hle/input.c
 // The project's Discord server (the README's invite): the start screen's DISCORD. Chat and news only - bug reports go
@@ -1071,15 +1071,12 @@ static void saves_section(float sc) {
                       "): Import a save lists it as \"Your save before an import\".";
         }
     };
-    ImGui::PushTextWrapPos(0);
-    ImGui::TextDisabled("Reluxe's save is in %s", saves_dir());
-    ImGui::PopTextWrapPos();
-    if (ImGui::Button("Show save folder")) {
+    if (opt_action("Save folder", saves_dir(), "Where Reluxe keeps your save: opens it.", false)) {
         mkdir("user", 0755), mkdir((std::string("user/") + title_now()->key).c_str(), 0755), mkdir(saves_dir(), 0755);
         reveal_folder(saves_dir());
     }
-    ImGui::SameLine();
-    if (ImGui::Button("Import a save...") || shot_list || shot_ask || shot_import) {
+    if (opt_action("Import a save", "", "From Ryujinx, yuzu, suyu, Sudachi, Citron, Eden or torzu, or a folder you choose. The "
+                   "save you have is kept as a copy first.", false) || shot_list || shot_ask || shot_import) {
         nfound = saves_find(found, 24);
         if (shot_ask || shot_import) {  // (test: the n-th found)
             int k = (shot_ask ? shot_ask : shot_import) - 1;
@@ -1111,9 +1108,7 @@ static void saves_section(float sc) {
     ImVec2 vs = ImGui::GetMainViewport()->Size;
     ImGui::SetNextWindowSizeConstraints(ImVec2(fminf(760 * sc, vs.x * 0.9f), 0), ImVec2(vs.x * 0.9f, vs.y * 0.85f));
     if (ImGui::BeginPopupModal("##importsave", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
-        ImGui::PushFont(g_font_menu);
-        ImGui::TextColored(theme::heading, "Import a save");
-        ImGui::PopFont();
+        popup_heading("Import a save", 20 * layout_scale(ImGui::GetIO().DisplaySize));
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + fminf(760 * sc, vs.x * 0.85f));
         if (!nfound)
             ImGui::TextDisabled("No %s saves found in Ryujinx, yuzu, suyu, Sudachi, Citron, Eden or torzu.", title_now()->name);
@@ -1285,112 +1280,106 @@ static void sync_popup(float s) {
     ImGui::EndPopup();
 }
 
+// Settings > Prelaunch (the start screen's only): Reluxe's copy of the game files, the saves, save sync, updates, about -
+// big blocks as the other pages (option_rows.h, opt_set_clean)
 static void prelaunch_tab(float sc) {
-    auto heading = [&](const char *t) {
-        ImGui::PushFont(g_font_menu);
-        ImGui::TextColored(theme::heading, "%s", t);
-        ImGui::PopFont();
-        ImGui::Separator();
-        ImGui::Spacing();
-    };
-    heading((std::string(title_now()->port) + ": game files").c_str());  // (the game picked on the main page)
+    opt_begin("##prelaunch", sc);
+    opt_section("Game files");  // (the game picked on the main page)
     static double gb = -1;
     static int gb_of = -1;
     if (gb < 0 || gb_of != title_index()) gb = rt_game_files_size(g_root.c_str()) / 1e9, gb_of = title_index();
+    char gbs[48];
+    snprintf(gbs, sizeof gbs, "%.1f GB", gb);
 #ifdef _WIN32
-    if (ImGui::Button("Show in Explorer")) reveal_folder(g_root);
+    const char *show = "Show in Explorer";
 #elif defined(__linux__)
-    if (ImGui::Button("Open folder")) reveal_folder(g_root);
+    const char *show = "Open folder";
 #else
-    if (ImGui::Button("Show in Finder")) reveal_folder(g_root);
+    const char *show = "Show in Finder";
 #endif
-    ImGui::SameLine();
+    if (opt_action(show, "", "Opens the folder with Reluxe's copy of the game files.", false)) reveal_folder(g_root);
     static bool shot_del = getenv("LARECOMP_LAUNCHER_SHOT") && strstr(getenv("LARECOMP_LAUNCHER_SHOT"), ":askdelete");
-    if (ImGui::Button("Delete game files") || shot_del) ImGui::OpenPopup("##delfiles"), shot_del = false;  // (test: :askdelete)
-    if (ImGui::BeginPopupModal("##delfiles", NULL, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar)) {
-        ImGui::PushFont(g_font_menu);
-        ImGui::TextColored(theme::warn, "Are you sure?");
-        ImGui::PopFont();
-        ImGui::Text("This deletes Reluxe's copy of the game files (%.1f GB).", gb);
-        ImGui::TextDisabled("Saves and settings are kept. Your own game files aren't touched.");
-        if (rt_dev_mode()) {  // (a source checkout: the files are the project's own extracted/)
-            bool abs = !g_root.empty() && (g_root[0] == '/' || (g_root.size() > 1 && g_root[1] == ':'));
-            std::string where = abs ? g_root : std::string(rt_data_root()) + "/" + g_root;
-            ImGui::TextColored(ImVec4(1, 0.5f, 0.4f, 1), "Dev checkout: this is %s", where.c_str());
+    if (opt_action("Delete game files", gbs, "Frees the space Reluxe's copy of the game files takes. Saves and settings are "
+                   "kept, and your own game files aren't touched: you can set the game up again from them.", false) || shot_del)
+        ImGui::OpenPopup("##delfiles"), shot_del = false;  // (test: :askdelete)
+    {
+        float s = layout_scale(ImGui::GetIO().DisplaySize);
+        if (popup_begin("##delfiles", 520, s)) {
+            popup_heading("Delete the game files?", 20 * s);
+            ImGui::PushTextWrapPos(0);
+            ImGui::Text("This deletes Reluxe's copy of the game files (%.1f GB).", gb);
+            ImGui::TextDisabled("Saves and settings are kept. Your own game files aren't touched.");
+            if (rt_dev_mode()) {  // (a source checkout: the files are the project's own extracted/)
+                bool abs = !g_root.empty() && (g_root[0] == '/' || (g_root.size() > 1 && g_root[1] == ':'));
+                std::string where = abs ? g_root : std::string(rt_data_root()) + "/" + g_root;
+                ImGui::TextColored(clean::warn, "Dev checkout: this is %s", where.c_str());
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::Dummy(ImVec2(0, 12 * s));
+            float bw = 130 * s, bh = 42 * s, gap = 10 * s;
+            ImGui::SetCursorPosX(ImGui::GetWindowWidth() - 28 * s - bw * 2 - gap);
+            if (ImGui::IsWindowAppearing()) ImGui::SetKeyboardFocusHere();  // (Cancel: a stray A press deletes nothing)
+            bool cancel = clean::button("cancel", "Cancel", ImGui::GetCursorScreenPos(), ImVec2(bw, bh), clean::SECONDARY, s);
+            ImGui::SameLine(0, gap);
+            if (clean::button("delete", "Delete", ImGui::GetCursorScreenPos(), ImVec2(bw, bh), clean::DANGER_SOLID, s, clean::I_TRASH)) {
+                bool ok = rt_remove_game_files(g_root.c_str());  // (runtime/paths.c: only what the extraction made)
+                set_job(ok ? "Game files deleted." : "Could not delete the game files (not in Reluxe's data folder?).", !ok);
+                g_files_deleted = true, gb = -1;
+                ImGui::CloseCurrentPopup();
+            }
+            if (cancel || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+                ImGui::CloseCurrentPopup();
+            ImGui::EndPopup();
         }
-        ImGui::Spacing();
-        if (ImGui::Button("Delete", ImVec2(220 * sc, 0))) {
-            bool ok = rt_remove_game_files(g_root.c_str());  // (runtime/paths.c: only what the extraction made)
-            set_job(ok ? "Game files deleted." : "Could not delete the game files (not in Reluxe's data folder?).", !ok);
-            g_files_deleted = true, gb = -1;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SameLine();
-        ImGui::SetItemDefaultFocus();
-        if (ImGui::Button("Cancel", ImVec2(220 * sc, 0)) || ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) ||
-            ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-            ImGui::CloseCurrentPopup();
-        ImGui::EndPopup();
     }
     {
         bool on = g_settings.setup_all_cores;
-        if (ImGui::Checkbox("Use all processor cores to set up", &on)) g_settings.setup_all_cores = on, settings_save();
-        ImGui::TextDisabled("Setup finishes sooner. Turn it off if setup fails, or your PC freezes or restarts during it.");
+        if (opt_toggle("Use all processor cores to set up", &on, true, "Setup finishes sooner. Turn it off if setup fails, or "
+                       "your PC freezes or restarts during it."))
+            g_settings.setup_all_cores = on, settings_save();
     }
-    ImGui::Spacing();
-    ImGui::Spacing();
-    heading((std::string(title_now()->port) + ": saves").c_str());
+    opt_section("Saves");
     saves_section(sc);
-    ImGui::Spacing();
-    ImGui::Spacing();
     {
         RecompSavesStatus st;
         recomp_saves_status(&st);
         if (st.phase != RECOMP_SAVES_OFF) {
-            heading("Save sync");
+            opt_section("Save sync");
             sync_section(sc);
-            ImGui::Spacing();
-            ImGui::Spacing();
         }
     }
-    heading("Updates");  // (runtime/update.c)
+    opt_section("Updates");  // (runtime/update.c)
     {
         UpdateInfo u;
         char msg[300];
         int st = update_state(&u, NULL, msg, sizeof msg);
         bool on = g_settings.check_updates;
-        if (ImGui::Checkbox("Check for updates when Reluxe starts", &on)) {
+        if (opt_toggle("Check for updates when Reluxe starts", &on, true, "Asks GitHub for the latest release; nothing else is sent.")) {
             g_settings.check_updates = on;
             settings_save();
             if (on) update_check_start(false);
         }
-        ImGui::TextDisabled("Asks GitHub for the latest release; nothing else is sent.");
-        ImGui::PushTextWrapPos(0);
-        if (st == UPD_CHECKING) ImGui::Text("Checking...");
-        else if (st == UPD_AVAILABLE) ImGui::TextColored(theme::accent, "%s is out: %s", tag_label(u.tag).c_str(), u.name);
-        else if (st == UPD_NONE && u.tag[0]) ImGui::Text("Reluxe is up to date (the latest is %s).", tag_label(u.tag).c_str());
-        else if (st == UPD_FAILED) ImGui::TextColored(theme::warn, "%s", msg);
-        ImGui::PopTextWrapPos();
-        if (st != UPD_CHECKING && st != UPD_DOWNLOADING && st != UPD_INSTALLING) {
-            if (ImGui::Button("Check now")) update_check_start(true);
-            if (st == UPD_AVAILABLE) {
-                ImGui::SameLine();
-                if (ImGui::Button(u.installs ? "Update now" : "Open the download page")) {
-                    if (u.installs) update_install_start();
-                    else SDL_OpenURL(u.page);
-                }
-            }
+        std::string state = st == UPD_CHECKING ? "Checking..." : st == UPD_AVAILABLE ? tag_label(u.tag) + " is out"
+                            : st == UPD_NONE && u.tag[0] ? "Up to date" : st == UPD_FAILED ? "Couldn't check" : "";
+        std::string d = st == UPD_NONE && u.tag[0] ? "Reluxe is up to date: the latest is " + tag_label(u.tag) + "."
+                        : st == UPD_FAILED ? std::string(msg) : st == UPD_AVAILABLE ? std::string(u.name) : "Asks GitHub now.";
+        bool busy = st == UPD_CHECKING || st == UPD_DOWNLOADING || st == UPD_INSTALLING;
+        if (busy) opt_disable_next();
+        if (opt_action("Check now", state.c_str(), d.c_str(), false) && !busy) update_check_start(true);
+        if (st == UPD_AVAILABLE &&
+            opt_action(u.installs ? "Update now" : "Open the download page", tag_label(u.tag).c_str(),
+                       u.installs ? "Downloads and installs it here: your game files, saves and settings stay, and Reluxe "
+                                    "restarts by itself." : "This copy can't update itself: the release page has the download.", false)) {
+            if (u.installs) update_install_start();
+            else SDL_OpenURL(u.page);
         }
     }
-    ImGui::Spacing();
-    ImGui::Spacing();
-    heading("About");
-    ImGui::PushTextWrapPos(0);
-    ImGui::Text("Reluxe %s - New Super Mario Bros. U Deluxe, recompiled to run natively on this computer.",
-                &LARECOMP_VERSION[1]);
-    ImGui::TextDisabled("Built from your own copy of the game (Nintendo Switch, v1.0.0); nothing of the game is "
-                        "included.");
-    ImGui::PopTextWrapPos();
+    opt_section("About");
+    char about[200];
+    snprintf(about, sizeof about, "Reluxe %s", &LARECOMP_VERSION[1]);
+    opt_action(about, "", "New Super Mario Bros. U Deluxe, recompiled to run natively on this computer - built from your own "
+               "copy of the game (Nintendo Switch, v1.0.0); nothing of the game is included.", false);
+    opt_end();
 }
 
 // Everything dimmed, a card in front: a title, a progress bar (f: 0..1), a line under it and notes under that
@@ -1840,14 +1829,14 @@ extern "C" void launcher_run(const char *root) {
             {   // Settings: the in-game menu's look (theme.h); the start screen's own pages: clean_ui.h's
                 ImGuiStyle &cur = ImGui::GetStyle();
                 cur = style_game;
-                if (page != SETTINGS) clean::apply(cur, layout_scale(io.DisplaySize));
+                clean::apply(cur, layout_scale(io.DisplaySize));  // (Settings too: the in-game menu's pages in this look)
             }
             ImGui::NewFrame();
 
             ImVec2 ds = io.DisplaySize;
             float s = layout_scale(ds);  // layout scale: 1 at 1280 x 720
-            // (Settings: Baloo 2, built for ~2x; the start screen's pages: Inter, built at 48 px, read at 15)
-            ImGui::GetIO().FontGlobalScale = page == SETTINGS ? ds.y / 720.0f * 0.5f : s * (15.0f / 48.0f);
+            // (Inter, built at 48 px: read at 15 on the start screen's pages, 17 in Settings' blocks)
+            ImGui::GetIO().FontGlobalScale = s * ((page == SETTINGS ? 17.0f : 15.0f) / 48.0f);
             if (page != MAIN) clean_backdrop(ImGui::GetBackgroundDrawList(), ds, ImVec2(0, 0), 0);
             float open = fade_open();
             if (open < 1) ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(0, 0), ds, IM_COL32(0, 0, 0, (int)(255 * (1 - open))));
@@ -1862,7 +1851,7 @@ extern "C" void launcher_run(const char *root) {
             ImGui::PopStyleVar();
             ImGui::SetScrollX(0);  // (the start screen never scrolls: a stray nav move mustn't shift it)
             ImGui::SetScrollY(0);
-            bool inter = page != SETTINGS && clean::f_regular;
+            bool inter = clean::f_regular != NULL;
             if (inter) ImGui::PushFont(clean::f_regular);
             // typing in a text field / the on-screen keyboard (osk.h): B / Esc are for it, not "back" (from the frame
             // before too, so the Esc that ends the typing doesn't also leave the page)
@@ -1982,29 +1971,35 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::PopStyleVar();
                 ImGui::EndDisabled();
             } else if (page == SETTINGS) {
-                // the in-game menu's tabs (runtime/ui/menu.mm), in a window like the in-game one; tabs that need a
-                // loaded game say so
-                float sc = ds.y / 1080.0f, w = fminf(ds.x * 0.9f, 1500 * sc), h = ds.y - 2 * 18 * sc;  // (all the height: a slim margin)
-                ImGui::GetWindowDrawList()->AddRectFilled(ImGui::GetWindowPos(), ImVec2(ImGui::GetWindowPos().x + ds.x,
-                                                          ImGui::GetWindowPos().y + ds.y), IM_COL32(0, 0, 0, 110));
-                ImVec2 wp = ImGui::GetWindowPos();
-                ImGui::SetCursorScreenPos(ImVec2(wp.x + (ds.x - w) * 0.5f, wp.y + (ds.y - h) * 0.5f));
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));  // (menu_window_header draws the panel)
-                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(28 * sc, 24 * sc));
-                ImGui::BeginChild("##settings", ImVec2(w, h), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NavFlattened);
+                // the in-game menu's tabs (runtime/ui/menu.mm) across the whole window in the start screen's look
+                // (option_rows.h opt_set_clean): along the top Reluxe / Settings and a close button (B / Esc too), the
+                // tabs as pills under it (LB / RB), each page's settings as big blocks across the window
+                float sc = ds.y / 1080.0f;
+                ImDrawList *dl = ImGui::GetWindowDrawList();
+                hero_load((int)(30 * s));
+                brand(dl, ImVec2(28 * s, 21 * s), s);
+                {
+                    ImVec2 nz = clean::measure(clean::f_bold, 17 * s, "Reluxe");
+                    clean::draw_text(dl, clean::f_regular, 17 * s, ImVec2(28 * s + 30 * s + 10 * s + nz.x + 12 * s, 21 * s + (30 * s - nz.y) * 0.5f),
+                                     clean::u32(clean::text_faint), "/   Settings");
+                }
+                float bz = 36 * s;
+                bool back = clean::icon_button("close", clean::I_CLOSE, ImVec2(ds.x - 28 * s - bz, 18 * s), bz, s, "Back");
+                float W = fminf(ds.x - 56 * s, 1500 * s), x0 = (ds.x - W) * 0.5f, y0 = 70 * s;
+                ImGui::SetCursorScreenPos(ImVec2(x0, y0));
+                ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+                ImGui::BeginChild("##settings", ImVec2(W, ds.y - y0 - 10 * s), ImGuiChildFlags_None,
+                                  ImGuiWindowFlags_NavFlattened | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
                 ImGui::PopStyleVar();
-                ImGui::PopStyleColor();
-                ImGui::PushFont(g_font_small);
-                // the in-game menu's look: the frame, the title and a close X in the corner (B / Esc too)
-                bool back = menu_window_header(sc, g_font_menu, "SETTINGS");
                 bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);  // (before the pages run, like the menu)
-                menu_tabs_draw(sc, g_font_small, g_font_menu, false, prelaunch_tab);
+                opt_set_clean(true);
+                menu_tabs_draw(sc, clean::font(clean::f_regular), clean::font(clean::f_bold), false, prelaunch_tab);
+                opt_set_clean(false);
                 int cap_dev;
                 bind_capture_active(&cap_dev, NULL, NULL);
-                if (!popup && !typing && cap_dev < 0 && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
+                if (!popup && !typing && cap_dev < 0 && !opt_busy() && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) &&
                     (ImGui::IsKeyPressed(ImGuiKey_GamepadFaceRight, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)))
                     back = true;
-                ImGui::PopFont();
                 ImGui::EndChild();
                 if (back) {
                     bind_capture_cancel();

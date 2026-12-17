@@ -6798,6 +6798,19 @@ static uint64_t prof_tp_;
 static void draw_(CmdRec *r, bool indexed) {
     if (prof) prof_tp_ = SDL_GetTicksNS();
     if (!st.program) SKIP(SKIP_NOPROG);
+    // In-between frames leave out the game's draws into its own images - a texture made to be sampled (NVN image flag
+    // 0x4, not a render target's 0x8) that it draws into: Reluxe's tileset, whose animated tiles (? blocks, bricks,
+    // coins, flowers) it draws over its last picture each frame - their next picture from a strip, blended over the
+    // cell, and the lit blocks. Drawn again over what the frame had left there, with what the game's memory held by
+    // then, they left stray pieces in the tiles that the next frame didn't cover (orange bars beside the flowers, the ?
+    // blocks' marks split, at 90 fps and up, 2026-12-16; textures.c target_first_write tells the same textures apart).
+    // The game steps its tiles 60 times a second anyway: the frames in between show them as its last frame left them.
+    // LARECOMP_FG_IMAGES=1: drawn again as before.
+    if (fg_replay && st.rt.ncolor && st.rt.color[0] && (st.rt.color[0]->flags & 0x4) && !(st.rt.color[0]->flags & 0x8)) {
+        static int again = -1;
+        if (again < 0) again = getenv("LARECOMP_FG_IMAGES") != NULL;
+        if (!again) return;
+    }
     ShaderKey vkey = {0}, fkey = {0};
     vkey.glsl = fkey.glsl = 1;
     vkey.flip_y = fkey.flip_y = nvn_window_origin() == 0;

@@ -46,7 +46,8 @@ Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature 
   buttons off by default (A or B pressed again in the air no longer spins; R and ZR still do)
 - Button prompts that match your controller (Xbox, PlayStation, Nintendo or keyboard), drawn in the game's style, and
   every button rebindable from the Controls tab, each with the action it does in the game
-- Blue Toad on the character select: a button over Yellow Toad's card picks him (Y, Triangle or a click)
+- Blue Toad and Yellow Toad on the character select: a button over one Toad's card picks the other (Y, Triangle or a
+  click)
 - Cheats tab: infinite lives (99, kept) and a course timer that stands still; Atmosphere cheat files from mods
 - Emulator mods (F1 menu, Mods tab): game file (RomFS) mods made for Ryujinx / yuzu or a modded Switch, and
   texture mods (PNG or DDS) with a texture dump to make them from

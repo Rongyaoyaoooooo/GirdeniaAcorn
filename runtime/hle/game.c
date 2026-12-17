@@ -209,10 +209,11 @@ bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they 
 // x row divided by the window's shape (output_scale_shape: 0.9 at 16:10), in place - the game's own uses of it (what's
 // on screen) see the same view. The screens' own (orthographic, 1280 or 1920 wide) and other shapes (pictures of
 // their own, shadows) are left alone.
-// (Wider windows - 21:9, 32:9 - keep 16:9 with bars for now: their x row divided the same way shows more to the sides,
-// but the game lays its distant view out for the 16:9 width only and keeps just that much of the view within the area
-// - black beside the backdrop, past a course's start. Before, a set() hook (main 0xb0c42c, 2026-12-14) changed
-// nothing - the game takes its aspect from elsewhere - and the 16:9 picture was stretched across the window.)
+// A wider window (21:9, 32:9, 2026-12-16) the same way: the x row divided by its shape (1.33 at 21:9) shows more to
+// the sides, the full height kept; the course's BgScrollMgr is told the view is that wide (rt_bgscroll_wide32: the
+// tiles and enemies past the 16:9 view are drawn and woken), and the HUD's groups go out to the window's sides
+// (rt_ui2d_pane_calc32). (Before, a set() hook - main 0xb0c42c, 2026-12-14 - changed nothing: the game takes its
+// aspect from elsewhere, and the 16:9 picture was stretched across the window.)
 // LARECOMP_NO_WIDE=1: 16:9 always.
 bool widescreen_allowed(void) {
     static int off = -1;
@@ -252,6 +253,96 @@ void rt_projection_device32(Cpu *c) {
         logged = shape;
     }
 }
+// A wider window's course: the course's camera shows the window's width (above), but what the game draws and wakes is
+// what its BgScrollMgr says is on screen - the camera's 16:9 view in the area, made again each frame from the camera
+// (main 0x9fc54c: 398.22 x 224 units times the zoom): the tiles past it weren't drawn (1-1's ground ended a tile past
+// the 16:9 edge, a rock pillar cut in half), nor its enemies. At the update's end (tools/gen32.py SITES: main 0x9fc9cc,
+// the manager r4) its boxes are widened about their middles to the window's shape, as the Wii U game's recompilation
+// does (nsmbu-recomp's bg_scroll_wide.cpp - the same fields): the screen's (+0x28: left, bottom, right, top), the
+// last frame's (+0x38), the zoom's (+0x48), the default view's (+0x58), its width, left, middle and right (+0x68, +0x70,
+// +0x74, +0x78) and the backgrounds' two (+0x88, +0x98: y down). Only a 16:9 box: one already widened - an update
+// that returned early, leaving last frame's - stays as it is. The camera still keeps its 16:9 view in the area, so at
+// an area's ends the window shows a little past them (the backdrop, as the Wii U game's does).
+static inline float gwf(uint32_t a) { union { uint32_t u; float f; } v = {*gw32(a)}; return v.f; }
+static inline void gwf_set(uint32_t a, float f) { union { float f; uint32_t u; } v = {f}; *gw32(a) = v.u; }
+static bool widen_box(uint32_t m, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, float kx) {
+    float l = gwf(m + x0), r = gwf(m + x1), w = fabsf(r - l), h = fabsf(gwf(m + y1) - gwf(m + y0));
+    if (!(w > 1 && h > 1 && w < 1e6f) || fabsf(w / h / (16.0f / 9.0f) - 1) > 0.02f) return false;
+    float mid = (l + r) * 0.5f;
+    gwf_set(m + x0, mid + (l - mid) * kx), gwf_set(m + x1, mid + (r - mid) * kx);
+    return true;
+}
+void rt_bgscroll_wide32(Cpu *c) {
+    if (!g_guest.a32) return;
+    float kx = view_shape();
+    uint32_t m = c->r[4];
+    if (!(kx > 1.0001f) || m < 0x10000000u || m >= 0xF0000000u || (m & 3)) return;
+    bool screen = widen_box(m, 0x28, 0x2c, 0x30, 0x34, kx);
+    widen_box(m, 0x38, 0x3c, 0x40, 0x44, kx);
+    widen_box(m, 0x48, 0x4c, 0x50, 0x54, kx);
+    widen_box(m, 0x58, 0x5c, 0x60, 0x64, kx);
+    widen_box(m, 0x88, 0x8c, 0x90, 0x94, kx);
+    widen_box(m, 0x98, 0x9c, 0xa0, 0xa4, kx);
+    float l = gwf(m + 0x70), r = gwf(m + 0x78), h = fabsf(gwf(m + 0x6c));
+    if (h > 1 && fabsf(fabsf(r - l) / h / (16.0f / 9.0f) - 1) <= 0.02f) {
+        float mid = gwf(m + 0x74), nl = mid + (l - mid) * kx, nr = mid + (r - mid) * kx;
+        gwf_set(m + 0x70, nl), gwf_set(m + 0x78, nr), gwf_set(m + 0x68, nr - nl);
+    }
+    static float logged;
+    if (screen && logged != kx) {
+        logged = kx;
+        LOG("[wide] the course's view (BgScrollMgr @%#x) widened %.3fx: x %.1f .. %.1f, y %.1f .. %.1f\n", m, kx,
+            gwf(m + 0x28), gwf(m + 0x30), gwf(m + 0x2c), gwf(m + 0x34));
+    }
+}
+
+// A wider window's HUD (Video tab "HUD": at the window's edges, or 21:9's): the game lays its HUD out for the 16:9
+// screen, boxed into the window's 16:9 middle by the renderer (exec.c ui_boxed) - the lives, coins, score and time
+// sat that far in from the window's sides. The groups at the screen's sides - each layout's own panes (its root's
+// children) by name, as the Wii U game's recompilation moves them (nsmbu-recomp's aspect_panes.h edge_anchor) - go out
+// to the window's sides whole, the rest (menus, messages, the course card) staying in the middle.
+// nn::ui2d's Pane::Calculate (main 0xa58d50, the pane r8) makes a pane's global matrix (+0x50, 3x4 rows) when it or
+// its parent changed, then its children's from it; at 0xa58ef0, after the pane's own (tools/gen32.py SITES), a group's
+// gets a mark the renderer reads from each draw's constants (exec.c ui2d_pane_edge_side): its z scale (row 2's z term,
+// +0x78) 4 - a layout's vertices are all at z 0, so it changes nothing drawn, and its children's carry it (a pane's
+// own is 1, less turned in depth). (Not a term that moves z: the layouts' projection puts z 0 on the near plane - a
+// pane's right half, z a hair nearer, was cut away: the map's course name came out as its first letter.) The renderer
+// moves a marked draw's 16:9 box to the window's side its origin is on. (Matrices are made again only when something
+// changes: the mark stays.) LARECOMP_NO_HUD_MARK=1: no marks (the HUD stays in the middle).
+#define UI2D_EDGE_MARK 4.0f
+// (a layout's own panes - its root's children; the map's Map View arrows one level further down)
+static const char *const k_edge_panes[] = {
+    "N_ZankiAll_00", "N_Coin_00", "N_TimerScore_00", "N_Light_00",  // a course's: lives, coins, score and time
+    "N_VSPlayer_00", "N_FreeZanki_00", "N_Free_00",                  // (more players', Boost Rush's)
+    "N_L_00", "N_R_00",  // the world map's: the course's name, star coins, lives, Map View / Menu, Items, zoom
+    "N_Return_00", "Pa_Return_00", "Pa_ReturnBtn_00", "Pa_Cancel_00",  // the menus' back buttons at the bottom left
+};
+static const char *const k_edge_panes2[] = {"P_ArrowL_00", "P_ArrowR_00"};  // (Map View's arrows: N_Arrow_00's)
+static inline bool ui2d_ptr(uint32_t a) { return a >= 0x10000000u && a < 0xF0000000u && !(a & 3); }
+void rt_ui2d_pane_calc32(Cpu *c) {
+    static int off = -1;
+    if (off < 0) off = getenv("LARECOMP_NO_HUD_MARK") != NULL;
+    uint32_t p = c->r[8];
+    if (off || !g_guest.a32 || !ui2d_ptr(p)) return;
+    const char *name = (const char *)(uintptr_t)(GUEST_WINDOW + p + 0x88);
+    if ((name[0] != 'N' && name[0] != 'P') || (name[1] != '_' && (name[1] != 'a' || name[2] != '_'))) return;
+    uint32_t parent = *gw32(p + 0xc), grand = ui2d_ptr(parent) ? *gw32(parent + 0xc) : 1;
+    if (!ui2d_ptr(parent)) return;
+    const char *const *list = k_edge_panes;
+    size_t n = sizeof k_edge_panes / sizeof *k_edge_panes;
+    if (grand) {  // (one level further down: only the arrows, under a root's own N_Arrow_00)
+        if (!ui2d_ptr(grand) || *gw32(grand + 0xc) ||
+            strncmp((const char *)(uintptr_t)(GUEST_WINDOW + parent + 0x88), "N_Arrow_00", 24))
+            return;
+        list = k_edge_panes2, n = sizeof k_edge_panes2 / sizeof *k_edge_panes2;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (!strncmp(name, list[i], 24)) {
+            gwf_set(p + 0x78, UI2D_EDGE_MARK);
+            return;
+        }
+}
+
 // Each frame (game_pace_present): a new shape (the window resized, fullscreen, the setting) - the projections seen are
 // marked dirty, so the game makes their matrices again and rt_projection_device32 changes them for it. One that is
 // gone (its memory no longer a sead::Projection: its class's doUpdateDeviceMatrix isn't 0xb0c034) is forgotten.
@@ -315,8 +406,10 @@ static uint64_t spin_switch(uint64_t b) {
 // ---- Pictures of the game's followed on screen: when one is drawn (runtime/nvn/vulkan: matched as it's uploaded, by
 // FNV-1a of level 0 as linear blocks - private/tools/bntx.py lists them - and noted as a draw samples it)
 // 1: Yellow Toad on the character select (PaCharacterSelector's CharaIllustYKino_00, 375 x 423 ASTC 4x4)
+// 2: Blue Toad there (CharaIllustBKino_00)
 static const struct { uint64_t hash; uint32_t w, h; } k_watch[] = {
     {0x33d3081c30d1aaffull, 375, 423},
+    {0x1935a95ec798c251ull, 375, 423},
 };
 static _Atomic uint64_t g_watch_seen[1 + sizeof k_watch / sizeof *k_watch];
 bool game_texture_watch_candidate(uint32_t w, uint32_t h, uint32_t format) {
@@ -347,9 +440,10 @@ static bool watch_shown(int id) {
     return s && renderer_present_count() + 1 - s <= 3;
 }
 
-// ---- Blue Toad: the game's character select picks him for Toad's card with L held while it's chosen. A button
-// over Yellow Toad's card does that for the player (runtime/ui/overlay: game_blue_toad_button): Y on the controller -
-// or a click on it - holds L and presses A.
+// ---- Blue Toad and Yellow Toad: Toad's card on the character select shows the other Toad while L is held, and A
+// picks the one shown - Blue Toad from Yellow Toad's card, Yellow Toad from Blue Toad's (the card a file starts on is
+// its last Toad's). A button over the card does that for the player (runtime/ui/menu.mm toad_swap_button): Y on the
+// controller - or a click on it - holds L and presses A.
 // The card in the middle: the character select's choice (0 Mario, 1 Luigi, 2 Yellow Toad, 3 Blue Toad, 4 Toadette...),
 // at +0x5ea4 in the object main + 0xca1468 points to (found by narrowing on it - LARECOMP_MEMSCAN nar -, then the
 // statics pointing near it); the cards beside it are drawn too, so the picture alone isn't enough
@@ -364,19 +458,31 @@ static int char_select_choice(void) {
     if (lg && v != last) LOG("[watch] character select choice %d\n", v), last = v;
     return v;
 }
-static _Atomic int g_blue_toad_req;
+static _Atomic int g_toad_req;
 static int bt_frames;
-bool game_blue_toad_shown(void) { return g_guest.a32 && watch_shown(1) && char_select_choice() == 2 && !bt_frames; }
-void game_blue_toad_press(void) { if (game_blue_toad_shown()) g_blue_toad_req = 1; }
-static uint64_t blue_toad(uint64_t b) {
+// Toad's card in the middle of the character select: 1 Yellow Toad's (the button picks Blue Toad), 2 Blue Toad's (it
+// picks Yellow Toad), 0 neither
+static int toad_card(void) {
+    if (!g_guest.a32) return 0;
+    int c = char_select_choice();
+    return c == 2 && watch_shown(1) ? 1 : c == 3 && watch_shown(2) ? 2 : 0;
+}
+int game_toad_swap_shown(void) { return bt_frames ? 0 : toad_card(); }
+void game_toad_swap_press(void) { int k = game_toad_swap_shown(); if (k) g_toad_req = k; }
+static uint64_t toad_swap(uint64_t b) {
     static bool y_was;
     bool y = b & BTN_BIT(GB_Y);
-    if (watch_shown(1) && char_select_choice() == 2) {
-        if (y && !y_was && !bt_frames) g_blue_toad_req = 1;
+    int card = toad_card();
+    if (card) {
+        if (y && !y_was && !bt_frames) g_toad_req = card;
         b &= ~BTN_BIT(GB_Y);  // (Y is the button's)
     }
     y_was = y;
-    if (g_blue_toad_req && !bt_frames) { g_blue_toad_req = 0, bt_frames = 30; LOG("[input] Blue Toad picked (L held, A)\n"); }
+    int req = g_toad_req;
+    if (req && !bt_frames) {
+        g_toad_req = 0, bt_frames = 30;
+        LOG("[input] %s picked (L held, A)\n", req == 1 ? "Blue Toad" : "Yellow Toad");
+    }
     if (bt_frames) {
         bt_frames--;
         b |= BTN_BIT(GB_L);
@@ -514,7 +620,7 @@ static uint64_t course_watch(Cpu *c, uint64_t b) {
 uint64_t game_buttons(Cpu *c, uint64_t b) {
     if (!g_guest.a32) return b;
     b = spin_switch(b);
-    b = blue_toad(b);
+    b = toad_swap(b);
     return course_watch(c, b);
 }
 RT_ON_RESET(course_watch_reset) { memset(&cw, 0, sizeof cw); }

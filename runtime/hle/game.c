@@ -406,8 +406,10 @@ static uint64_t spin_switch(uint64_t b) {
 // ---- Pictures of the game's followed on screen: when one is drawn (runtime/nvn/vulkan: matched as it's uploaded, by
 // FNV-1a of level 0 as linear blocks - private/tools/bntx.py lists them - and noted as a draw samples it)
 // 1: Yellow Toad on the character select (PaCharacterSelector's CharaIllustYKino_00, 375 x 423 ASTC 4x4)
+// 2: Blue Toad there (CharaIllustBKino_00)
 static const struct { uint64_t hash; uint32_t w, h; } k_watch[] = {
     {0x33d3081c30d1aaffull, 375, 423},
+    {0x1935a95ec798c251ull, 375, 423},
 };
 static _Atomic uint64_t g_watch_seen[1 + sizeof k_watch / sizeof *k_watch];
 bool game_texture_watch_candidate(uint32_t w, uint32_t h, uint32_t format) {
@@ -438,9 +440,10 @@ static bool watch_shown(int id) {
     return s && renderer_present_count() + 1 - s <= 3;
 }
 
-// ---- Blue Toad: the game's character select picks him for Toad's card with L held while it's chosen. A button
-// over Yellow Toad's card does that for the player (runtime/ui/overlay: game_blue_toad_button): Y on the controller -
-// or a click on it - holds L and presses A.
+// ---- Blue Toad and Yellow Toad: Toad's card on the character select shows the other Toad while L is held, and A
+// picks the one shown - Blue Toad from Yellow Toad's card, Yellow Toad from Blue Toad's (the card a file starts on is
+// its last Toad's). A button over the card does that for the player (runtime/ui/menu.mm toad_swap_button): Y on the
+// controller - or a click on it - holds L and presses A.
 // The card in the middle: the character select's choice (0 Mario, 1 Luigi, 2 Yellow Toad, 3 Blue Toad, 4 Toadette...),
 // at +0x5ea4 in the object main + 0xca1468 points to (found by narrowing on it - LARECOMP_MEMSCAN nar -, then the
 // statics pointing near it); the cards beside it are drawn too, so the picture alone isn't enough
@@ -455,19 +458,31 @@ static int char_select_choice(void) {
     if (lg && v != last) LOG("[watch] character select choice %d\n", v), last = v;
     return v;
 }
-static _Atomic int g_blue_toad_req;
+static _Atomic int g_toad_req;
 static int bt_frames;
-bool game_blue_toad_shown(void) { return g_guest.a32 && watch_shown(1) && char_select_choice() == 2 && !bt_frames; }
-void game_blue_toad_press(void) { if (game_blue_toad_shown()) g_blue_toad_req = 1; }
-static uint64_t blue_toad(uint64_t b) {
+// Toad's card in the middle of the character select: 1 Yellow Toad's (the button picks Blue Toad), 2 Blue Toad's (it
+// picks Yellow Toad), 0 neither
+static int toad_card(void) {
+    if (!g_guest.a32) return 0;
+    int c = char_select_choice();
+    return c == 2 && watch_shown(1) ? 1 : c == 3 && watch_shown(2) ? 2 : 0;
+}
+int game_toad_swap_shown(void) { return bt_frames ? 0 : toad_card(); }
+void game_toad_swap_press(void) { int k = game_toad_swap_shown(); if (k) g_toad_req = k; }
+static uint64_t toad_swap(uint64_t b) {
     static bool y_was;
     bool y = b & BTN_BIT(GB_Y);
-    if (watch_shown(1) && char_select_choice() == 2) {
-        if (y && !y_was && !bt_frames) g_blue_toad_req = 1;
+    int card = toad_card();
+    if (card) {
+        if (y && !y_was && !bt_frames) g_toad_req = card;
         b &= ~BTN_BIT(GB_Y);  // (Y is the button's)
     }
     y_was = y;
-    if (g_blue_toad_req && !bt_frames) { g_blue_toad_req = 0, bt_frames = 30; LOG("[input] Blue Toad picked (L held, A)\n"); }
+    int req = g_toad_req;
+    if (req && !bt_frames) {
+        g_toad_req = 0, bt_frames = 30;
+        LOG("[input] %s picked (L held, A)\n", req == 1 ? "Blue Toad" : "Yellow Toad");
+    }
     if (bt_frames) {
         bt_frames--;
         b |= BTN_BIT(GB_L);
@@ -605,7 +620,7 @@ static uint64_t course_watch(Cpu *c, uint64_t b) {
 uint64_t game_buttons(Cpu *c, uint64_t b) {
     if (!g_guest.a32) return b;
     b = spin_switch(b);
-    b = blue_toad(b);
+    b = toad_swap(b);
     return course_watch(c, b);
 }
 RT_ON_RESET(course_watch_reset) { memset(&cw, 0, sizeof cw); }

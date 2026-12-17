@@ -72,10 +72,10 @@ void output_scale(double dw, double dh, double bw, double bh, bool reshape_allow
     if (forced < 0) forced = getenv("LARECOMP_SCALE") ? atof(getenv("LARECOMP_SCALE")) : 0;
     if (wide_test < 0) wide_test = getenv("LARECOMP_WIDE_TEST") ? atof(getenv("LARECOMP_WIDE_TEST")) : 0;
     double shape = wide_test > 0 ? wide_test : (dw / dh) / (bw / bh);
-    // Taller than 16:9 (a Steam Deck's 16:10, down to 4:3): the game's view takes the window's shape, its full height
-    // kept and its sides trimmed (runtime/hle/game.c rt_projection_device32); the targets get that shape and, at Match
-    // display, the window's size. Wider ones keep 16:9, with bars (game.c says why).
-    bool reshape = reshape_allowed && shape < 0.995 && shape >= 0.75;
+    // Not 16:9 (a Steam Deck's 16:10, down to 4:3; 21:9 and 32:9, up to 2.4 times 16:9's width): the game's view takes
+    // the window's shape, its full height kept - its sides trimmed, or more to the sides (runtime/hle/game.c
+    // rt_projection_device32); the targets get that shape and, at Match display, the window's size.
+    bool reshape = reshape_allowed && ((shape < 0.995 && shape >= 0.75) || (shape > 1.005 && shape <= 2.4));
     if (!reshape) shape = 1.0;
     // render height in units of the game's own (bh lines)
     double h;

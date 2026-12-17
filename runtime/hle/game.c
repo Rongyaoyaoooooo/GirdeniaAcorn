@@ -209,10 +209,11 @@ bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they 
 // x row divided by the window's shape (output_scale_shape: 0.9 at 16:10), in place - the game's own uses of it (what's
 // on screen) see the same view. The screens' own (orthographic, 1280 or 1920 wide) and other shapes (pictures of
 // their own, shadows) are left alone.
-// (Wider windows - 21:9, 32:9 - keep 16:9 with bars for now: their x row divided the same way shows more to the sides,
-// but the game lays its distant view out for the 16:9 width only and keeps just that much of the view within the area
-// - black beside the backdrop, past a course's start. Before, a set() hook (main 0xb0c42c, 2026-12-14) changed
-// nothing - the game takes its aspect from elsewhere - and the 16:9 picture was stretched across the window.)
+// A wider window (21:9, 32:9, 2026-12-16) the same way: the x row divided by its shape (1.33 at 21:9) shows more to
+// the sides, the full height kept; the course's BgScrollMgr is told the view is that wide (rt_bgscroll_wide32: the
+// tiles and enemies past the 16:9 view are drawn and woken), and the HUD's groups go out to the window's sides
+// (rt_ui2d_pane_calc32). (Before, a set() hook - main 0xb0c42c, 2026-12-14 - changed nothing: the game takes its
+// aspect from elsewhere, and the 16:9 picture was stretched across the window.)
 // LARECOMP_NO_WIDE=1: 16:9 always.
 bool widescreen_allowed(void) {
     static int off = -1;
@@ -252,6 +253,96 @@ void rt_projection_device32(Cpu *c) {
         logged = shape;
     }
 }
+// A wider window's course: the course's camera shows the window's width (above), but what the game draws and wakes is
+// what its BgScrollMgr says is on screen - the camera's 16:9 view in the area, made again each frame from the camera
+// (main 0x9fc54c: 398.22 x 224 units times the zoom): the tiles past it weren't drawn (1-1's ground ended a tile past
+// the 16:9 edge, a rock pillar cut in half), nor its enemies. At the update's end (tools/gen32.py SITES: main 0x9fc9cc,
+// the manager r4) its boxes are widened about their middles to the window's shape, as the Wii U game's recompilation
+// does (nsmbu-recomp's bg_scroll_wide.cpp - the same fields): the screen's (+0x28: left, bottom, right, top), the
+// last frame's (+0x38), the zoom's (+0x48), the default view's (+0x58), its width, left, middle and right (+0x68, +0x70,
+// +0x74, +0x78) and the backgrounds' two (+0x88, +0x98: y down). Only a 16:9 box: one already widened - an update
+// that returned early, leaving last frame's - stays as it is. The camera still keeps its 16:9 view in the area, so at
+// an area's ends the window shows a little past them (the backdrop, as the Wii U game's does).
+static inline float gwf(uint32_t a) { union { uint32_t u; float f; } v = {*gw32(a)}; return v.f; }
+static inline void gwf_set(uint32_t a, float f) { union { float f; uint32_t u; } v = {f}; *gw32(a) = v.u; }
+static bool widen_box(uint32_t m, uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1, float kx) {
+    float l = gwf(m + x0), r = gwf(m + x1), w = fabsf(r - l), h = fabsf(gwf(m + y1) - gwf(m + y0));
+    if (!(w > 1 && h > 1 && w < 1e6f) || fabsf(w / h / (16.0f / 9.0f) - 1) > 0.02f) return false;
+    float mid = (l + r) * 0.5f;
+    gwf_set(m + x0, mid + (l - mid) * kx), gwf_set(m + x1, mid + (r - mid) * kx);
+    return true;
+}
+void rt_bgscroll_wide32(Cpu *c) {
+    if (!g_guest.a32) return;
+    float kx = view_shape();
+    uint32_t m = c->r[4];
+    if (!(kx > 1.0001f) || m < 0x10000000u || m >= 0xF0000000u || (m & 3)) return;
+    bool screen = widen_box(m, 0x28, 0x2c, 0x30, 0x34, kx);
+    widen_box(m, 0x38, 0x3c, 0x40, 0x44, kx);
+    widen_box(m, 0x48, 0x4c, 0x50, 0x54, kx);
+    widen_box(m, 0x58, 0x5c, 0x60, 0x64, kx);
+    widen_box(m, 0x88, 0x8c, 0x90, 0x94, kx);
+    widen_box(m, 0x98, 0x9c, 0xa0, 0xa4, kx);
+    float l = gwf(m + 0x70), r = gwf(m + 0x78), h = fabsf(gwf(m + 0x6c));
+    if (h > 1 && fabsf(fabsf(r - l) / h / (16.0f / 9.0f) - 1) <= 0.02f) {
+        float mid = gwf(m + 0x74), nl = mid + (l - mid) * kx, nr = mid + (r - mid) * kx;
+        gwf_set(m + 0x70, nl), gwf_set(m + 0x78, nr), gwf_set(m + 0x68, nr - nl);
+    }
+    static float logged;
+    if (screen && logged != kx) {
+        logged = kx;
+        LOG("[wide] the course's view (BgScrollMgr @%#x) widened %.3fx: x %.1f .. %.1f, y %.1f .. %.1f\n", m, kx,
+            gwf(m + 0x28), gwf(m + 0x30), gwf(m + 0x2c), gwf(m + 0x34));
+    }
+}
+
+// A wider window's HUD (Video tab "HUD": at the window's edges, or 21:9's): the game lays its HUD out for the 16:9
+// screen, boxed into the window's 16:9 middle by the renderer (exec.c ui_boxed) - the lives, coins, score and time
+// sat that far in from the window's sides. The groups at the screen's sides - each layout's own panes (its root's
+// children) by name, as the Wii U game's recompilation moves them (nsmbu-recomp's aspect_panes.h edge_anchor) - go out
+// to the window's sides whole, the rest (menus, messages, the course card) staying in the middle.
+// nn::ui2d's Pane::Calculate (main 0xa58d50, the pane r8) makes a pane's global matrix (+0x50, 3x4 rows) when it or
+// its parent changed, then its children's from it; at 0xa58ef0, after the pane's own (tools/gen32.py SITES), a group's
+// gets a mark the renderer reads from each draw's constants (exec.c ui2d_pane_edge_side): its z scale (row 2's z term,
+// +0x78) 4 - a layout's vertices are all at z 0, so it changes nothing drawn, and its children's carry it (a pane's
+// own is 1, less turned in depth). (Not a term that moves z: the layouts' projection puts z 0 on the near plane - a
+// pane's right half, z a hair nearer, was cut away: the map's course name came out as its first letter.) The renderer
+// moves a marked draw's 16:9 box to the window's side its origin is on. (Matrices are made again only when something
+// changes: the mark stays.) LARECOMP_NO_HUD_MARK=1: no marks (the HUD stays in the middle).
+#define UI2D_EDGE_MARK 4.0f
+// (a layout's own panes - its root's children; the map's Map View arrows one level further down)
+static const char *const k_edge_panes[] = {
+    "N_ZankiAll_00", "N_Coin_00", "N_TimerScore_00", "N_Light_00",  // a course's: lives, coins, score and time
+    "N_VSPlayer_00", "N_FreeZanki_00", "N_Free_00",                  // (more players', Boost Rush's)
+    "N_L_00", "N_R_00",  // the world map's: the course's name, star coins, lives, Map View / Menu, Items, zoom
+    "N_Return_00", "Pa_Return_00", "Pa_ReturnBtn_00", "Pa_Cancel_00",  // the menus' back buttons at the bottom left
+};
+static const char *const k_edge_panes2[] = {"P_ArrowL_00", "P_ArrowR_00"};  // (Map View's arrows: N_Arrow_00's)
+static inline bool ui2d_ptr(uint32_t a) { return a >= 0x10000000u && a < 0xF0000000u && !(a & 3); }
+void rt_ui2d_pane_calc32(Cpu *c) {
+    static int off = -1;
+    if (off < 0) off = getenv("LARECOMP_NO_HUD_MARK") != NULL;
+    uint32_t p = c->r[8];
+    if (off || !g_guest.a32 || !ui2d_ptr(p)) return;
+    const char *name = (const char *)(uintptr_t)(GUEST_WINDOW + p + 0x88);
+    if ((name[0] != 'N' && name[0] != 'P') || (name[1] != '_' && (name[1] != 'a' || name[2] != '_'))) return;
+    uint32_t parent = *gw32(p + 0xc), grand = ui2d_ptr(parent) ? *gw32(parent + 0xc) : 1;
+    if (!ui2d_ptr(parent)) return;
+    const char *const *list = k_edge_panes;
+    size_t n = sizeof k_edge_panes / sizeof *k_edge_panes;
+    if (grand) {  // (one level further down: only the arrows, under a root's own N_Arrow_00)
+        if (!ui2d_ptr(grand) || *gw32(grand + 0xc) ||
+            strncmp((const char *)(uintptr_t)(GUEST_WINDOW + parent + 0x88), "N_Arrow_00", 24))
+            return;
+        list = k_edge_panes2, n = sizeof k_edge_panes2 / sizeof *k_edge_panes2;
+    }
+    for (size_t i = 0; i < n; i++)
+        if (!strncmp(name, list[i], 24)) {
+            gwf_set(p + 0x78, UI2D_EDGE_MARK);
+            return;
+        }
+}
+
 // Each frame (game_pace_present): a new shape (the window resized, fullscreen, the setting) - the projections seen are
 // marked dirty, so the game makes their matrices again and rt_projection_device32 changes them for it. One that is
 // gone (its memory no longer a sead::Projection: its class's doUpdateDeviceMatrix isn't 0xb0c034) is forgotten.

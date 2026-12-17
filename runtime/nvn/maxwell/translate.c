@@ -3124,8 +3124,9 @@ static ShaderInfo *glsl_finish(Ctx *c, bool any_branch, bool dbg) {
             sp(&s, "  { float ew_ = gl_Position.w, ex_ = ew_ != 0.0 ? gl_Position.x / ew_ : 0.0;\n"
                    "    gl_Position.x = abs(ex_) > 0.995 ? sign(ex_) * abs(ew_) : gl_Position.x / rscale[0].x; }\n");
         if (key && key->flip_y) sp(&s, "  gl_Position.y = -gl_Position.y;\n");
-        if (key && (key->x_mode & 4))  // a taller window's moved layout pane (shader.h ShaderKey.x_mode)
-            sp(&s, "  gl_Position.y = gl_Position.y * rscale[0].y + rscale[0].w * gl_Position.w;\n");
+        if (key && (key->x_mode & 4))  // a layout pane drawn past the 16:9 box (shader.h ShaderKey.x_mode)
+            sp(&s, "  gl_Position.y = gl_Position.y * rscale[0].y + rscale[0].w * gl_Position.w;\n"
+                   "  gl_Position.x = gl_Position.x * rscale[0].x + rscale[0].z * gl_Position.w;\n");
         if (key && (key->x_mode & 1)) sp(&s, "  gl_Position.x = -gl_Position.x;\n");
         if (key && key->depth_minus_one) sp(&s, "  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5f;\n");
         if (layer_out >= 0) sp(&s, "  gl_Layer = int(v%d[%d]);\n", layer_out >> 4, (layer_out >> 2) & 3);

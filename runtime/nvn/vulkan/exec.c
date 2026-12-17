@@ -6046,6 +6046,33 @@ static bool ui2d_pane_origin_row(float *s) {
     *s = v < -1 ? -1 : v > 1 ? 1 : v;
     return true;
 }
+// Reluxe's HUD groups at the screen's sides (runtime/hle/game.c rt_ui2d_pane_calc32: the lives, coins, score and time,
+// the map's) carry a mark in their panes' global matrices - a z scale of 4 (nothing a layout's draws show: their
+// vertices are at z 0; a pane's own is 1 at most) - read here from a draw's vertex constants: a picture pane's matrix
+// (560 bytes, floats 16..27), a text pane's projection and matrix in one (128 bytes: its z term over the projection's,
+// the last picture pane's). -1 / 1: a marked pane at the screen's left / right (its origin's side), 0 not one.
+static float g_ui2d_pz;  // (the layouts' projection's z scale)
+static int ui2d_pane_edge_side(void) {
+    extern bool game_ui_3d_by_depth(void);
+    Range u = st.ubuf[0][0];
+    if (!game_ui_3d_by_depth() || !u.addr) return 0;
+    const float *f = (const float *)(uintptr_t)u.addr;
+    float mark, x;
+    if (u.size == 560) {
+        const float *P = f, *M = f + 16;
+        float w = P[12] * M[3] + P[13] * M[7] + P[14] * M[11] + P[15];
+        if (!(fabsf(w) > 1e-6f)) return 0;
+        mark = M[10], x = (P[0] * M[3] + P[1] * M[7] + P[2] * M[11] + P[3]) / w;
+        if (P[10] != 0 && isfinite(P[10])) g_ui2d_pz = P[10];
+    } else if (u.size == 128 && f[12] == 0 && f[13] == 0 && f[14] == 0 && f[15] == 1 && g_ui2d_pz != 0) {
+        mark = f[10] / g_ui2d_pz, x = f[3];
+    } else
+        return 0;
+    if (g_debug_frame) LOG("[draw]   2D pane: z scale %g (a HUD group's: 4), at x %.3f\n", mark, x);
+    float a = fabsf(mark);
+    if (!(a > 1.5f && a < 64) || !isfinite(x)) return 0;
+    return x < 0 ? -1 : 1;
+}
 // What ui_boxed last made of a draw: 0 not the game's 2D (the scene, a composite), 1 its 2D over the whole 16:9
 // screen (a backdrop, a fade), 2 other 2D
 static int g_ui_kind;
@@ -6932,8 +6959,11 @@ static void draw_(CmdRec *r, bool indexed) {
         float u = fminf(pass_sx, pass_sy), bw = st.rt.color[0]->width * u, bh = st.rt.color[0]->height * u;
         float tw = place == HUD_21_9 ? fminf((float)pw, bh * 21 / 9) : (float)pw;  // (the width the HUD spans)
         hud_far = floorf((tw - bw) * 0.5f);
+        int edge_side = 0;
         if (visor_film(g_cur_fs_hash)) hud_k = (float)pw / bw;
         else if (on_glass()) {}  // (in the box, every draw of it alike)
+        else if (place != HUD_MIDDLE && hud_far >= 1 && (edge_side = ui2d_pane_edge_side()) != 0)
+            hud = edge_side, hud_dx = edge_side * hud_far;  // (Reluxe: a HUD group's pane, out to its side)
         else if (place != HUD_MIDDLE && hud_far >= 1 && game_in_play()) {
             if (helmet_frame(r)) hud_k = tw / bw;
             else if (!edge_overlay(g_cur_fs_hash)) {
@@ -6972,6 +7002,44 @@ static void draw_(CmdRec *r, bool indexed) {
             Prog *p2 = get_program(st.program, &vk2, &fkey, cls0);
             if (p2 && atomic_load(&p2->state) == 1) pr = p2, tall_vs = true;
         }
+    }
+    // A wider window, Reluxe's layouts (2026-12-16): boxed, what the game draws at and past the 16:9 screen's left and
+    // right edges ended at the box's - the map showing beside a course card, a band. By its extent on the screen:
+    //  - far past an edge (a course card's backdrop: four quarters of a pattern, each two screens wide, moving): drawn
+    //    in place past the box's sides too, to the window's (the same variant as a taller window's, its x as the box's
+    //    through the whole target's: wide_vs);
+    //  - exactly the screen's width (a course card's bands, a menu's top and bottom): again a screen's width to each
+    //    side (wide_band), its pattern continued;
+    //  - nearly as wide or wider, out to near both edges (a course card's plain backdrop, the map's frame at the top
+    //    and bottom): stretched across the window;
+    //  - a thin piece at an edge, reaching past it (the map's frame at the sides: a shadow mostly off a 16:9 screen):
+    //    out to the window's edge with the box (drawn in place, it was a dark stripe across the map);
+    //  - anything else across an edge (a cloud drifting by): in place, past the box's side.
+    // Wholly off the screen - a piece waiting to slide in, a card's edge shadows - stays cut away, as on a 16:9 screen.
+    bool wide_vs = false, wide_band = false;
+    extern bool game_ui_3d_by_depth(void);
+    if (boxed && !edge && !hud && hud_k == 1 && pass_sx > pass_sy * 1.01f && !pr->has_gs && !pr->gs_emul &&
+        game_ui_3d_by_depth()) {
+        if (!g_pane_ok && r->x[2] <= 6) ui2d_pane_covers_screen();
+        float lo = g_pane_lo[0], hi = g_pane_hi[0];
+        int pw_, ph_;
+        pass_size(&pw_, &ph_);
+        float bw_ = st.rt.color[0]->width * fminf(pass_sx, pass_sy);
+        bool on = g_pane_ok && hi > -0.999f && lo < 0.999f && bw_ > 0, past = lo < -1.001f || hi > 1.001f;
+        const char *what = NULL;
+        bool in_place = on && (lo < -1.2f || hi > 1.2f);
+        if (!in_place && on && fabsf(lo + 1) < 0.01f && fabsf(hi - 1) < 0.01f) wide_band = true, what = "a band across the screen, again at the sides";
+        else if (!in_place && on && hi - lo >= 1.8f && lo <= -0.9f && hi >= 0.9f) hud_k = (float)pw_ / bw_, what = "nearly the screen's width, stretched across the window";
+        else if (!in_place && on && past && hi - lo < 0.5f && (hi <= -0.9f || lo >= 0.9f))
+            hud_dx = (lo < 0 ? -1 : 1) * floorf(((float)pw_ - bw_) * 0.5f), what = "a thin piece at the screen's edge, out to the window's";
+        else if (on && past) in_place = true;
+        if (in_place) {
+            ShaderKey vk2 = vkey;
+            vk2.x_mode |= 4;
+            Prog *p2 = get_program(st.program, &vk2, &fkey, cls0);
+            if (p2 && atomic_load(&p2->state) == 1) pr = p2, wide_vs = true, what = "past the screen's sides, drawn to the window's";
+        }
+        if (g_debug_frame && what) LOG("[draw]   wide: %s\n", what);
     }
     // A menu's bands across the top and bottom of the 16:9 screen, exactly its width (the pause menu's yellow bars and
     // the shadows under them), and its checkered backdrop (one model over the whole 16:9 screen, 24 vertices, squares
@@ -7374,6 +7442,15 @@ static void draw_(CmdRec *r, bool indexed) {
                 vy = 0, vh = (float)th_;
             }
         }
+        if (wide_vs) {  // (its columns as the box's, through the whole target's: column = (x + 1) / 2 * width)
+            int tw_, th_;
+            pass_size(&tw_, &th_);
+            if (tw_ > 0) {
+                float trs0[4] = {vw / (float)tw_, 1, (2 * vx + vw) / (float)tw_ - 1, 0};
+                vset = stage_set(pr, pr->set_layout[0], 0, 0, pr->vi, trs0, 0, 0, 0, NULL);
+                vx = 0, vw = (float)tw_;
+            }
+        }
         // The arm cannon at a field of view of its own (runtime/hle/game.c rt_gun_view_scale): every draw of the gun's
         // group - its depth pre-pass, its colour passes, its effects - has the depth range the game gives that group
         // alone (NCustomRender::construct_depth_range_from_flags, model flag 0x100); its viewport is scaled about its
@@ -7556,6 +7633,22 @@ static void draw_(CmdRec *r, bool indexed) {
         free(hud_split.inst_side);
     } else if (!use_index) vkCmdDraw(cb, count, inst, first, base_inst);
     else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
+    if (wide_band) {  // (again the box's width to each side: its own box, beside the 16:9 one)
+        float ox = vp_ox, step = vp[2] * vp_sx;
+        for (int side = -1; side <= 1; side += 2) {
+            vp_ox = ox + side * step;
+            set_viewport(vp[0] * vp_sx + vp_ox, vp[1] * vp_sy + vp_oy, vp[2] * vp_sx, vp[3] * vp_sy, zn, zf);
+            apply_scissor();
+            if (pr->fi->uses_rscale) {
+                float prs0[4] = {vp_sx, vp_sy, vp_ox, vp_oy};
+                VkDescriptorSet ps = stage_set(pr, pr->set_layout[1], 1, 1, pr->fi, prs0, 0, 0, 0, fii);
+                vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, pr->layout, 1, 1, &ps, 0, NULL);
+            }
+            if (!use_index) vkCmdDraw(cb, count, inst, first, base_inst);
+            else vkCmdDrawIndexed(cb, icount, inst, 0, base_vertex, base_inst);
+        }
+        vp_ox = ox;
+    }
     if (menu_band) {  // (again a screen's width - 1920 units of the widened UI - to each side, in the sides only)
         extern double game_ui_widened(void);
         float ox = vp_ox, step = vp[2] * vp_sx / (float)game_ui_widened();

@@ -515,10 +515,19 @@ static void tab_display(void) {
     {   // (runtime/hle/game.c widescreen_allowed; runtime/hle/gvk_wide.c)
         const char *aspects[] = {"Unlocked", "Original 16:9"};
         opt_choice("Aspect ratio", &g_settings.aspect, aspects, 2, ASPECT_UNLOCKED,
-                   "Unlocked: a screen taller than 16:9 - a Steam Deck's 16:10 - is filled: the game keeps its whole "
-                   "height and a little of its sides is left off, nothing stretched. The HUD and menus keep their "
-                   "shape and move out to the screen's top and bottom. Wider screens (21:9, 32:9) show the game's 16:9 with bars for now. Original 16:9: the "
-                   "game's own framing, with bars.");
+                   "Unlocked: the game fills the screen, nothing stretched. Wider than 16:9 (21:9, 32:9): it shows more "
+                   "of the world to the sides - the courses, the map and the title - and the HUD goes out to the "
+                   "screen's sides (HUD position); menus stay in the middle. Taller (a Steam Deck's 16:10): the game "
+                   "keeps its whole height and a little of its sides is left off; the HUD and menus move out to the "
+                   "screen's top and bottom. Original 16:9: the game's own framing, with bars.");
+    }
+    if (!PRIME_OPTIONS) {  // (runtime/hle/game.c rt_ui2d_pane_calc32, runtime/nvn/vulkan/exec.c ui2d_pane_edge_side)
+        const char *places[] = {"Screen edges", "21:9", "Middle 16:9"};
+        opt_choice("HUD position", &g_settings.hud, places, 3, HUD_EDGES,
+                   "On a screen wider than 16:9, with the aspect ratio unlocked: where the HUD goes - the lives, star "
+                   "coins, coins, score and time in a course, the course name and buttons on the map, the menus' back "
+                   "buttons. Screen edges: out to the sides of the screen. 21:9: as far as a 21:9 screen's edges - on "
+                   "a 32:9 screen, nearer the middle. Middle 16:9: where the game puts them, in the middle of the screen.");
     }
     if (PRIME_OPTIONS) {  // (Prime's HUD, pause screen and crosshair hooks)
         {   // (runtime/nvn/vulkan/exec.c hud_side)

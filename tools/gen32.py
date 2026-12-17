@@ -29,6 +29,15 @@ GUEST_WINDOW = 0x7000000000
 HOOKS = {
     'aee6dccc06d9c05b': {0xb0c034: 'rt_projection_device32', 0x9f6028: 'rt_scene_switch32'},
 }
+# Runtime functions called at an instruction inside a function (before it runs; every way there - fall-through and
+# branches alike - goes through the call), per module by its build id. NSMBUD v1.0.0's main:
+#   0x9fc9cc the end of BgScrollMgr's per-frame update (main 0x9fc54c, this r4): its screen box is the camera's
+#            16:9 view, made again each frame - widened to a wider window's view (runtime/hle/game.c rt_bgscroll_wide32)
+#   0xa58ef0 nn::ui2d's Pane::Calculate (main 0xa58d50, the pane r8) after the pane's global matrix is made, before its
+#            children's: the HUD's groups at the screen's sides marked for the renderer (game.c rt_ui2d_pane_calc32)
+SITES = {
+    'aee6dccc06d9c05b': {0x9fc9cc: 'rt_bgscroll_wide32', 0xa58ef0: 'rt_ui2d_pane_calc32'},
+}
 
 
 class Nso32:
@@ -100,7 +109,8 @@ class Module:
     def __init__(self, name, path, base):
         self.name, self.base = name, base
         self.nso = n = Nso32(path)
-        self.hooks = HOOKS.get(open(path, 'rb').read(0x48)[0x40:0x48].hex(), {})
+        bid = open(path, 'rb').read(0x48)[0x40:0x48].hex()
+        self.hooks, self.sites = HOOKS.get(bid, {}), SITES.get(bid, {})
         self.lo, self.hi = base + n.text[0], base + n.text[0] + n.text[1]
         self.words = struct.unpack(f'<{n.text[1] // 4}I', bytes(n.image[n.text[0]:n.text[0] + n.text[1] // 4 * 4]))
         self.L = Lifter32()
@@ -415,6 +425,8 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
     for a in order:
         i = m.lift(a)
         if a in labels: out.append(f'L_{a:x}:;')
+        if a in m.sites:  # (a runtime function at this instruction: SITES)
+            out.append(f'    {{ extern void {m.sites[a]}(Cpu *restrict c); {m.sites[a]}(c); }}')
         k = i.kind
         cc = i.cond if k != 'sel' else i.code[0]
         cond = direct.get(a) or COND_FLAGS[cc]

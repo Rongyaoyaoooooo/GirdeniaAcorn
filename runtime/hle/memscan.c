@@ -7,6 +7,7 @@
 //                                 (a global the game reaches it through)
 //   near:<a>/<b>[/<c>]            32-bit a with b (and c) within 0x200 bytes: a record of known values
 //   dump:<hex address>            the 256 bytes there
+//   str:<text>                    every place the text is (a layout pane's name), with the 256 bytes before it
 //   poke:<hex address>=<n>        writes the 32-bit n there (to see what a value does)
 //   pdump:<hex global>[+<off>]    the 256 bytes at the pointer a global holds (plus off)
 //   pwatch:<global>+<off>/<len>   the functions touching those bytes from then on ([watch] lines)
@@ -70,6 +71,92 @@ static void scan_value(int bytes, uint32_t v) {
         a = end;
     }
     LOG("[scan] u%d %u: %d places in %llu MB\n", bytes * 8, v, hits, (unsigned long long)(total >> 20));
+}
+
+// str:<text>: every place the text is, with its 0 after it (a layout pane's name inside the pane), and the 0x100 bytes
+// before it
+static void scan_str(const char *t) {
+    size_t n = strlen(t) + 1;
+    int hits = 0;
+    for (uint64_t a = GUEST_LO; a < GUEST_HI;) {
+        uint64_t end;
+        bool ok = readable(a, &end);
+        if (end > GUEST_HI) end = GUEST_HI;
+        for (uint64_t p = a; ok && p + n <= end; p++) {
+            if (*(const char *)(uintptr_t)p != t[0] || memcmp((const void *)(uintptr_t)p, t, n)) continue;
+            LOG("[scan] str %s at %llx (guest %llx)\n", t, (unsigned long long)p, (unsigned long long)(p - GUEST_LO));
+            if (hits < 8 && p - 0x100 >= a) dump((p - 0x100) & ~0x1full, 0x140);
+            hits++;
+        }
+        a = end;
+    }
+    LOG("[scan] str %s: %d places\n", t, hits);
+}
+
+// uitree:<name>: Reluxe's layouts (nn::ui2d, 32-bit): each pane in the heap named so - its vtable at +0, parent +0xc,
+// children +0x10 (a list: next at +4; a child's node is its +4), translation +0x18, scale +0x30, size +0x38, global
+// matrix +0x50 (3x4 rows), name +0x88 - and its layout's whole tree from the root
+static uint32_t g32(uint32_t a) { return *(const uint32_t *)(uintptr_t)(GUEST_LO + a); }
+static float gf32(uint32_t a) { union { uint32_t u; float f; } v = {g32(a)}; return v.f; }
+static int g_ui_depth = 12;  // (uiroots: 1)
+static void ui_tree(uint32_t p, int depth, int *lines) {
+    if (depth > g_ui_depth || *lines > 400) return;
+    (*lines)++;
+    LOG("[scan] %*s%.24s @%x vt %x t %.1f %.1f s %.2f %.2f size %.0f %.0f glb %.1f %.1f flags %08x\n", depth * 2, "",
+        (const char *)(uintptr_t)(GUEST_LO + p + 0x88), p, g32(p), gf32(p + 0x18), gf32(p + 0x1c), gf32(p + 0x30),
+        gf32(p + 0x34), gf32(p + 0x38), gf32(p + 0x3c), gf32(p + 0x5c), gf32(p + 0x6c), g32(p + 0x40));
+    uint32_t sent = p + 0x10;
+    for (uint32_t n = g32(sent + 4), k = 0; n && n != sent && k < 200; n = g32(n + 4), k++) ui_tree(n - 4, depth + 1, lines);
+}
+// uiside: in every layout calculated last (its root's flag 0x80), the shown panes (flag 1, their parents' too) whose
+// place is past 300 units of the middle - the groups at the screen's sides - to the 4th level
+static void ui_side(uint32_t p, int depth, uint32_t root, int *lines) {
+    if (depth > 4 || *lines > 300 || !(*(const uint8_t *)(uintptr_t)(GUEST_LO + p + 0x40) & 1)) return;
+    float x = gf32(p + 0x5c);
+    if (depth && fabsf(x) > 300) {
+        (*lines)++;
+        LOG("[scan] side: root @%x depth %d %.24s @%x t %.1f %.1f glb %.1f %.1f parent %.24s\n", root, depth,
+            (const char *)(uintptr_t)(GUEST_LO + p + 0x88), p, gf32(p + 0x18), gf32(p + 0x1c), x, gf32(p + 0x6c),
+            (const char *)(uintptr_t)(GUEST_LO + g32(p + 0xc) + 0x88));
+    }
+    uint32_t sent = p + 0x10;
+    for (uint32_t n = g32(sent + 4), k = 0; n && n != sent && k < 200; n = g32(n + 4), k++) ui_side(n - 4, depth + 1, root, lines);
+}
+static void scan_uiside(void) {
+    const char *t = "RootPane";
+    size_t n = strlen(t) + 1;
+    int lines = 0;
+    for (uint64_t a = GUEST_LO + 0x80000000ull; a < GUEST_HI;) {
+        uint64_t end;
+        bool ok = readable(a, &end);
+        if (end > GUEST_HI) end = GUEST_HI;
+        for (uint64_t q = a; ok && q + n <= end; q += 4) {
+            if (*(const char *)(uintptr_t)q != t[0] || memcmp((const void *)(uintptr_t)q, t, n)) continue;
+            uint32_t p = (uint32_t)(q - GUEST_LO) - 0x88, vt = g32(p);
+            if (vt < 0x200000u || vt >= 0x2200000u || g32(p + 0xc) || !(*(const uint8_t *)(uintptr_t)(GUEST_LO + p + 0x40) & 0x80)) continue;
+            ui_side(p, 0, p, &lines);
+        }
+        a = end;
+    }
+}
+static void scan_uitree(const char *t) {
+    size_t n = strlen(t) + 1;
+    for (uint64_t a = GUEST_LO + 0x80000000ull; a < GUEST_HI;) {
+        uint64_t end;
+        bool ok = readable(a, &end);
+        if (end > GUEST_HI) end = GUEST_HI;
+        for (uint64_t q = a; ok && q + n <= end; q += 4) {
+            if (*(const char *)(uintptr_t)q != t[0] || memcmp((const void *)(uintptr_t)q, t, n)) continue;
+            uint32_t p = (uint32_t)(q - GUEST_LO) - 0x88, vt = g32(p);
+            if (vt < 0x200000u || vt >= 0x2200000u) continue;
+            uint32_t root = p;
+            for (int k = 0; k < 16 && g32(root + 0xc); k++) root = g32(root + 0xc);
+            LOG("[scan] uitree %s: pane @%x, root @%x\n", t, p, root);
+            int lines = 0;
+            ui_tree(root, 0, &lines);
+        }
+        a = end;
+    }
 }
 
 // near:<a>/<b>/<c>: 32-bit words holding a with b and c (if given) within 0x200 bytes either side - a record of
@@ -372,6 +459,10 @@ static void run_spec(const char *spec, uint64_t frame) {
         else if (!strcmp(kind, "ptr")) scan_ptr(strtoull(arg, NULL, 16));
         else if (!strcmp(kind, "ptreq")) scan_ptr_exact(strtoull(arg, NULL, 16));
         else if (!strcmp(kind, "near")) scan_near(arg);
+        else if (!strcmp(kind, "str")) scan_str(arg);
+        else if (!strcmp(kind, "uitree")) g_ui_depth = 12, scan_uitree(arg);
+        else if (!strcmp(kind, "uiroots")) g_ui_depth = 1, scan_uitree("RootPane");  // (uiroots:x: every layout's own panes)
+        else if (!strcmp(kind, "uiside")) scan_uiside();  // (uiside:x)
         else if (!strcmp(kind, "cnt")) {
             if (!strcmp(arg, "snap")) counter_snap(frame);
             else if (!strcmp(arg, "find") && snap_n) counter_find(frame);

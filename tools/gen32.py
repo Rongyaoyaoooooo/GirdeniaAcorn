@@ -27,7 +27,7 @@ GUEST_WINDOW = 0x7000000000
 #            window taller than 16:9 (runtime/hle/game.c rt_projection_device32); the scene switch (main 0x9f6028: a
 #            life lost goes straight back into the course - rt_scene_switch32)
 HOOKS = {
-    'aee6dccc06d9c05b': {0xb0c034: 'rt_projection_device32', 0x9f6028: 'rt_scene_switch32'},
+    'aee6dccc06d9c05b': {0xb0c034: 'rt_projection_device32', 0x9f6028: 'rt_scene_switch32', 0xb0c42c: 'rt_persp_set32'},
 }
 # Runtime functions called at an instruction inside a function (before it runs; every way there - fall-through and
 # branches alike - goes through the call), per module by its build id. NSMBUD v1.0.0's main:

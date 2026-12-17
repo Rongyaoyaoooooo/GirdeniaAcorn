@@ -239,6 +239,32 @@ void rt_projection_device32(Cpu *c) {
         float w = 2.0f / fabsf(m[0]);
         if (fabsf(w - 1280.0f) < 0.5f || fabsf(w - 1920.0f) < 0.5f) return;
     }
+    {   // (test) LARECOMP_LOG_PROJ=<n>: the first n 16:9 matrices made, with their offsets (row 0 / 1, z terms)
+        static long left = -1;
+        if (left < 0) left = getenv("LARECOMP_LOG_PROJ") ? atol(getenv("LARECOMP_LOG_PROJ")) : 0;
+        extern uint64_t renderer_present_count(void);
+        if (left > 0 && renderer_present_count() >= 990)
+            left--, LOG("[proj] frame %llu this %#x m %#x: %g %g %g %g | %g %g %g %g | %g %g\n",
+                        (unsigned long long)renderer_present_count(), c->r[0], c->r[2], m[0], m[1], m[2], m[3], m[4], m[5],
+                        m[6], m[7], m[14], m[15]);
+    }
+    // The scenery behind the course - the distant view, with its own camera - is drawn with a flicker: its projection
+    // offset a hair one way, then the other, every frame (row 0 / 1's z terms, m02 / m12: +-0.0003 / 0.0005, half a
+    // pixel of the Switch's 1080 lines - there a blur; the Wii U game's DistantViewMgr::calcView_ adds it too, and its
+    // recompilation scales it down). Drawn at 4K or 5K it shook by a pixel and more - the title screen's tree, hills and
+    // blocks vibrating behind the steady course (user, 2026-12-16). A perspective projection whose offsets swing back and
+    // forth gets their middle: each frame's averaged with the one before (a steady one stays as it is).
+    if (m[15] == 0 && c->r[2] == c->r[0] + 8) {
+        static struct { uint32_t obj; float m2, m6; } last[32];
+        static int next;
+        int i = 0;
+        while (i < 32 && last[i].obj != c->r[0]) i++;
+        float m2 = m[2], m6 = m[6];
+        if (i < 32 && fabsf(m2 - last[i].m2) < 4e-3f && fabsf(m6 - last[i].m6) < 4e-3f)
+            m[2] = (m2 + last[i].m2) * 0.5f, m[6] = (m6 + last[i].m6) * 0.5f;
+        if (i == 32) i = next, next = (next + 1) % 32, last[i].obj = c->r[0];
+        last[i].m2 = m2, last[i].m6 = m6;
+    }
     float shape = view_shape();
     if (c->r[2] == c->r[0] + 8) {  // (the projection's own matrix: remembered, to be made again for a new shape)
         int i = 0;

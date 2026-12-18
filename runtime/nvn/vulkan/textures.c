@@ -679,7 +679,7 @@ static void share_unlink(TexBackend *b) {
 }
 
 static bool target_stale(const NvnTexture *t, const TexBackend *b) {
-    if (!b->scalable || !b->image) return false;
+    if (!b->scalable || !b->image || b->owned) return false;
     float sx, sy;
     target_scale(t, &sx, &sy);
     return b->sx != sx || b->sy != sy || b->hdr != hdr_target(t, b);

@@ -226,13 +226,17 @@ bool game_temporal_upscalers(void) { return false; }  // (DLSS, FSR 3 / 4: they 
 // tiles and enemies past the 16:9 view are drawn and woken), and the HUD's groups go out to the window's sides
 // (rt_ui2d_pane_calc32). (Before, a set() hook - main 0xb0c42c, 2026-12-14 - changed nothing: the game takes its
 // aspect from elsewhere, and the 16:9 picture was stretched across the window.)
-// LARECOMP_NO_WIDE=1: 16:9 always. Online: no wider than 16:9 - the enemies a wide window wakes early would make it
-// another game than the others' (a taller one only trims the picture's sides).
+// Wider than 16:9 is off for now (2026-12-18, user: "for now remove the ultrawide, we'll come back to it"): such a
+// window shows the game's 16:9 with bars, its row gone from the menu; all of the above stays for when it comes back
+// ((test) LARECOMP_WIDE=1 turns it on). LARECOMP_NO_WIDE=1: 16:9 always. Online: no wider than 16:9 either way - the
+// enemies a wide window wakes early would make it another game than the others' (a taller one only trims the
+// picture's sides).
 _Atomic bool g_window_wide;  // (runtime/nvn/vulkan/device.c: the window is wider than 16:9)
 bool widescreen_allowed(void) {
-    static int off = -1;
+    static int off = -1, wide = -1;
     if (off < 0) off = getenv("LARECOMP_NO_WIDE") != NULL;
-    if (g_window_wide && online_playing()) return false;
+    if (wide < 0) wide = getenv("LARECOMP_WIDE") && atoi(getenv("LARECOMP_WIDE"));
+    if (g_window_wide && (!wide || online_playing())) return false;
     return g_settings.aspect == ASPECT_UNLOCKED && !off;
 }
 #define PROJ_DEVICE_FN 0xb0c034u

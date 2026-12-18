@@ -1113,6 +1113,21 @@ void backend_present_window(NvnTexture *t) {
             while (*p == ',') p++;
         }
     }
+    {   // (test) LARECOMP_RES_TOGGLE_AT=<frame>,...: the Video tab's Internal resolution between Match display and 1440p at
+        // those frames (as the menu changes it)
+        static const char *e = (const char *)1;
+        static uint64_t done = ~0ull;  // (once a frame: with pictures in between, two presents share a frame's number)
+        if (e == (const char *)1) e = getenv("LARECOMP_RES_TOGGLE_AT");
+        for (const char *p = e; p && *p;) {
+            if (strtoull(p, (char **)&p, 10) == total_frames && done != total_frames) {
+                done = total_frames;
+                bool fixed = g_settings.res_mode == RES_FIXED;
+                g_settings.res_mode = fixed ? RES_MATCH : RES_FIXED, g_settings.res_lines = 1440;
+                LOG("[scale] test: internal resolution %s\n", fixed ? "match display" : "1440p");
+            }
+            while (*p == ',') p++;
+        }
+    }
     {   // (test) LARECOMP_HANDHELD_TOGGLE_AT=<frame>,...: the Video tab's Handheld mode row flipped at those frames
         static const char *e = (const char *)1;
         if (e == (const char *)1) e = getenv("LARECOMP_HANDHELD_TOGGLE_AT");

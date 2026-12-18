@@ -134,6 +134,10 @@ static void pic_wrap(Pic *p, VkFormat format, uint32_t w, uint32_t h) {
     b->gpu_owned = b->uploaded = true;
     b->sx = b->sy = 1;
     b->refs = 1;
+    // (its image is this file's: keep() gives it the game image's scale, and shown after the resolution, the shape or
+    // HDR changed, the renderer took it for a stale render target and made it a new image - this one's freed twice,
+    // or the new one shown: crashes in the graphics driver, at 120 fps, on changing those in the menu, 2026-12-18)
+    b->owned = true;
     memset(&p->tex, 0, sizeof p->tex);
     p->tex.target = 1;  // NVN_TEXTURE_TARGET_2D
     p->tex.depth = p->tex.levels = 1;

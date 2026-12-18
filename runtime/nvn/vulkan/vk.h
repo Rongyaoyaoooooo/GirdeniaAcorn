@@ -211,6 +211,8 @@ typedef struct TexBackend {
     uint64_t hash_ticket;  // a first upload's data_hash still being worked out by a fill thread (textures.c tex_fill)
     uint32_t wgen;  // page write tracking generation at the last upload check (textures.c)
     bool scalable, presented;
+    bool owned;     // an image another part made and keeps (frames.c's pictures in between): never remade here as a
+                    // stale render target, though it says it's scalable and its scale (sx, sy, hdr) is the game image's
     bool ui_layer;  // a full-size layer a mesh lays over a presented image (the HUD's minimap): that mesh is boxed
                     // like UI, not filled like the scene's composite (exec.c ui_boxed)
     uint64_t touched_frame, frame_cleared;

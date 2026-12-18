@@ -1414,6 +1414,24 @@ static void prelaunch_tab(float sc) {
     opt_end();
 }
 
+static void progress_panel(ImVec2 ds, float, const char *title, const char *line, const char *const *notes, int nnotes,
+                           float f);
+
+// "Loading shaders": the shader pre-load (runtime/nvn/vulkan/exec.c vk_preload_start) PLAY waits for - every shader seen
+// in an earlier session and the shipped list's, built before the game starts so none hitches or pops in on its first
+// draw. done of total; first the shipped list's programs looked for in the game files.
+static void shaders_panel(ImVec2 ds, int done, int total) {
+    char line[160];
+    int sdone, stotal;
+    vk_preload_seed_progress(&sdone, &stotal);
+    if (total) snprintf(line, sizeof line, "%d of %d   %d%%", done, total, (int)(100.0 * done / total));
+    else if (stotal) snprintf(line, sizeof line, "Finding the game's shaders: %d of %d", sdone, stotal);
+    else snprintf(line, sizeof line, "Reading the shader record...");
+    const char *notes[] = {"Every shader you've seen before and the ones Reluxe knows the game uses, so nothing hitches or "
+                           "pops in when it first appears.", "The game starts when they're done."};
+    progress_panel(ds, ds.y / 1080.0f, "Loading shaders", line, notes, 2, total ? (float)done / total : 0);
+}
+
 // Everything dimmed, a card in front: a title, a progress bar (f: 0..1), a line under it and notes under that
 static void progress_panel(ImVec2 ds, float, const char *title, const char *line, const char *const *notes, int nnotes,
                            float f) {
@@ -1887,9 +1905,11 @@ extern "C" void launcher_run(const char *root) {
         fprintf(stderr, "[launcher] delete %.1f GB: %s -> %s\n", gb, ok ? "ok" : "refused", status().c_str());
     }
     ls_watch_start();
+    bool wait_shaders = false, online_start = false;
     while (!play) {
         ls_step("updating the window and the game files' state");
         menu_apply_window_requests(win);  // (the Video tab's Fullscreen)
+        if (status().empty()) vk_preload_start();  // (the shader pre-load, once the game is set up: started once)
         if (g_files_deleted) {  // (Settings > Prelaunch deleted them)
             g_files_deleted = false;
             check_title();
@@ -2166,7 +2186,7 @@ extern "C" void launcher_run(const char *root) {
                 ImGui::EndDisabled();
             } else if (page == ONLINE) {
                 if (online_page(ds, s, typing)) page = MAIN, g_refocus = ONLINE;
-                if (online_go()) play = true;  // (everyone has the host's save: the game)
+                if (online_go()) play = true, online_start = true;  // (everyone has the host's save: the game)
             } else if (page == SETTINGS) {
                 // Reluxe's Settings (runtime/ui/menu.mm), as in the game: the whole window in the menu's look - the red
                 // tab bar (LB / RB), the pages' rows, the buttons along the bottom; B / Esc or Close back here
@@ -2379,8 +2399,15 @@ extern "C" void launcher_run(const char *root) {
             osk_draw(g_font_menu, ds.y / 720.0f * 0.7f);  // (a text field activated with the controller)
             typed_before = ui_text_busy();
 
-            // (no shaders to wait for: these games build every pipeline they list themselves as they start, runtime/hle/gvk.c)
-            if (autoplay) play = true, autoplay = false;
+            {   // PLAY while the shader pre-load runs: it waits for it (not an online session's start: the others would
+                // wait on this player - the pre-load goes on beside the game, its programs taken as they're built)
+                int done = 0, total = 0;
+                bool loading = vk_preload_progress(&done, &total);
+                if (autoplay) play = true, autoplay = false;
+                if (play && loading && !online_start) play = false, wait_shaders = true;
+                if (wait_shaders && !loading) play = true, wait_shaders = false;
+                if (wait_shaders) shaders_panel(ds, done, total);
+            }
 
             {   // an update being installed (runtime/update.c): its progress in front
                 if (updating) {

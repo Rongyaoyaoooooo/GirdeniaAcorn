@@ -1279,13 +1279,17 @@ static Service *open_host_fs(const char *sub) {
 typedef struct GameFiles { char dir[1100]; } GameFiles;
 
 GameFiles *game_files_open(void) {
-    if (!g_romfs_dir) return NULL;
+    // (the start screen's: before PLAY the game's folder isn't g_romfs_dir yet - runtime/main.c sets it as the game
+    // starts -, so the shipped shader list, read as the pre-load starts there, found no game files: the picked game's)
+    char dir[1024];
+    if (g_romfs_dir) snprintf(dir, sizeof dir, "%s", g_romfs_dir);
+    else snprintf(dir, sizeof dir, "%s/romfs", title_root(title_index()));
     char p[1100];
     struct stat sb;
-    snprintf(p, sizeof p, "%s/%s", g_romfs_dir, title_now()->marker);
+    snprintf(p, sizeof p, "%s/%s", dir, title_now()->marker);
     if (stat(p, &sb) != 0) return NULL;
     GameFiles *g = calloc(1, sizeof *g);
-    if (g) snprintf(g->dir, sizeof g->dir, "%s", g_romfs_dir);  // (each file opened as it's read)
+    if (g) snprintf(g->dir, sizeof g->dir, "%s", dir);  // (each file opened as it's read)
     return g;
 }
 

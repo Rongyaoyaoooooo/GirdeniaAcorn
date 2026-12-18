@@ -41,6 +41,28 @@ static size_t lz4_decompress(const uint8_t *src, size_t srclen, uint8_t *dst, si
     return d - dst;
 }
 
+// An NSO file's program image: its three segments unpacked to their places in memory, nothing relocated, no bss (the
+// shipped shader list reads the shader binaries New Super Mario Bros. U Deluxe keeps in its main program from it:
+// runtime/nvn/vulkan/exec.c, kind 4 - tools/shader_list.py lays it out the same way). NULL if it isn't one.
+uint8_t *rt_nso_image(const uint8_t *raw, size_t n, size_t *out_n) {
+    *out_n = 0;
+    if (n < 0x100 || memcmp(raw, "NSO0", 4)) return NULL;
+    uint32_t flags, seg[3][3], csize[3];
+    memcpy(&flags, raw + 0xC, 4);
+    for (int i = 0; i < 3; i++) memcpy(seg[i], raw + 0x10 + i * 0x10, 12), memcpy(&csize[i], raw + 0x60 + i * 4, 4);
+    uint64_t size = (uint64_t)seg[2][1] + seg[2][2];
+    if (size > (256u << 20)) return NULL;
+    uint8_t *img = calloc(1, size ? (size_t)size : 1);
+    for (int i = 0; img && i < 3; i++) {
+        uint32_t take = flags & (1u << i) ? csize[i] : seg[i][2];
+        if ((uint64_t)seg[i][0] + take > n || (uint64_t)seg[i][1] + seg[i][2] > size) { free(img); return NULL; }
+        if (!(flags & (1u << i))) memcpy(img + seg[i][1], raw + seg[i][0], seg[i][2]);
+        else if (lz4_decompress(raw + seg[i][0], take, img + seg[i][1], seg[i][2]) != seg[i][2]) { free(img); return NULL; }
+    }
+    if (img) *out_n = (size_t)size;
+    return img;
+}
+
 static uint8_t *read_file(const char *path, size_t *len) {
     FILE *f = fopen(path, "rb");
     if (!f) return NULL;

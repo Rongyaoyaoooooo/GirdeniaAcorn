@@ -20,8 +20,9 @@
 int g_start_screen;  // runtime/ui/launcher.mm: the start screen is up - before the first boot nothing is loaded
 
 // Where the player is, for the logs and the Discord status: by the files the game opens as it goes somewhere - a
-// level is Course/<world>-<number>.sarc (worlds 1-9 the game's, 11-19 New Super Luigi U's, 40 and up the challenges,
-// Boost Rush and Coin Battle), the title screen's own course is 1-39, the world map loads its CS_W models
+// level is Course/<world>-<number>.sarc (worlds 1-9 the game's, 11 and up the other modes': the challenges, Boost Rush,
+// Coin Battle), New Super Luigi U's are RDashRes/Course/<world>-<number>.sarc (its own folder: issue #5's log called
+// them Boost Rush), the title screen's own course is 1-39, the world map loads its CS_W models
 static const char *const k_worlds[10] = {"", "Acorn Plains", "Layer-Cake Desert", "Sparkling Waters", "Frosted Glacier",
                                          "Soda Jungle", "Rock-Candy Mines", "Meringue Clouds", "Peach's Castle", "Superstar Road"};
 static char g_place_buf[2][96];
@@ -52,11 +53,12 @@ void game_romfs_read(const char *path) {
     if (sscanf(path, "Course/%d-%d.sarc", &w, &n) == 2) {
         if (w == 1 && n == 39) snprintf(name, sizeof name, "the title");
         else if (w >= 1 && w <= 9) snprintf(name, sizeof name, "%s, course %d-%d", k_worlds[w], w, n);
-        else if (w >= 11 && w <= 19) snprintf(name, sizeof name, "New Super Luigi U: %s, course %d-%d", k_worlds[w - 10], w - 10, n);
         else snprintf(name, sizeof name, "Challenges and extras, course %d-%d", w, n);
         place_set(name);
-    } else if (!strncmp(path, "RDashRes/Course/", 16)) {
-        place_set("Boost Rush");
+    } else if (sscanf(path, "RDashRes/Course/%d-%d.sarc", &w, &n) == 2) {
+        if (w >= 1 && w <= 9) snprintf(name, sizeof name, "New Super Luigi U: %s, course %d-%d", k_worlds[w], w, n);
+        else snprintf(name, sizeof name, "New Super Luigi U, course %d-%d", w, n);
+        place_set(name);
     } else if (!strncmp(path, "Model/CS_W1.", 12)) {
         place_set("the world map");
     }

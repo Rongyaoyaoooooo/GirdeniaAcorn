@@ -84,6 +84,7 @@ void plat_thread_realtime(uint64_t period_ns) {
 }
 
 void plat_thread_background(void) { pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0); }
+bool plat_process_ahead(bool on) { (void)on; return false; }
 
 bool plat_exe_path(char *buf, size_t size) {
     uint32_t len = (uint32_t)size;

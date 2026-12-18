@@ -195,6 +195,7 @@ void plat_thread_realtime(uint64_t period_ns) {
 // A lower priority (per thread on Linux; raising one's nice needs no privileges): shader builds after entering a room
 // shared a Steam Deck's 8 hardware threads with the game's at equal weight.
 void plat_thread_background(void) { setpriority(PRIO_PROCESS, (id_t)gettid(), 10); }
+bool plat_process_ahead(bool on) { (void)on; return false; }  // (raising it needs CAP_SYS_NICE)
 
 // ---- process
 #if defined(__x86_64__)

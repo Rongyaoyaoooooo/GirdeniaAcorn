@@ -188,6 +188,10 @@ void plat_thread_realtime(uint64_t period_ns) {
 
 void plat_thread_background(void) { SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL); }
 
+bool plat_process_ahead(bool on) {
+    return SetPriorityClass(GetCurrentProcess(), on ? ABOVE_NORMAL_PRIORITY_CLASS : NORMAL_PRIORITY_CLASS) && on;
+}
+
 // ---- performance cores (hybrid CPUs: P-cores + E-cores), as LAS Recomp's f7731d3
 // Windows may run the game's update, graphics and vsync threads on efficiency cores, where they run far slower
 // (another Switch recomp measured 40%). Each of those threads opts out of power throttling (EcoQoS) and, on a hybrid

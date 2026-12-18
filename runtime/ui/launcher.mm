@@ -1666,7 +1666,11 @@ static bool online_page(ImVec2 ds, float s, bool typing) {
         bool join = clean::button("join", opening && !v.host ? "Joining..." : "Join", ImVec2(x0 + W - 20 * s - jb, y + (h - 38 * s) * 0.5f),
                                   ImVec2(jb, 38 * s), clean::SECONDARY, s, clean::I_NONE, !opening && strlen(code) >= 6);
         if ((enter || join) && !opening && code[0]) settings_save(), online_join(code);
-        y += h + 18 * s;
+        y += h + 10 * s;
+        if (file_row("any", clean::I_PEOPLE, "Join any public room", "The public room with the most players and space left, "
+                     "whoever's it is.", false, opening && v.seeking ? "Looking..." : "Join any", ImVec2(x0, y), W, s, !opening, false))
+            settings_save(), online_join_any();
+        y += 68 * s + 18 * s;
         {   // how the copies connect
             bool relay = g_settings.online_mode == 0;
             if (clean::toggle("relay", ImVec2(x0, y + 1 * s), &relay, s, !opening)) g_settings.online_mode = relay ? 0 : 1, settings_save();
@@ -1678,7 +1682,19 @@ static bool online_page(ImVec2 ds, float s, bool typing) {
             clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(tx, y + 21 * s), clean::u32(clean::text_dim), d, tw);
             y += 21 * s + clean::measure(clean::f_regular, 13 * s, d, tw).y + 18 * s;
         }
+        {   // whether the room this player hosts is listed for "Join any public room"
+            bool pub = g_settings.online_public != 0;
+            if (clean::toggle("public", ImVec2(x0, y + 1 * s), &pub, s, !opening)) g_settings.online_public = pub, settings_save();
+            float tx = x0 + 56 * s, tw = W - 56 * s;
+            clean::draw_text(dl, clean::f_semibold, 14.5f * s, ImVec2(tx, y), clean::u32(clean::text), "Public room");
+            const char *d = "On: the room you create is listed, so anyone with Reluxe can join it with Join any public room, "
+                            "and they see your name. Off: only players you give the code to can join.";
+            clean::draw_text(dl, clean::f_regular, 13 * s, ImVec2(tx, y + 21 * s), clean::u32(clean::text_dim), d, tw);
+            y += 21 * s + clean::measure(clean::f_regular, 13 * s, d, tw).y + 18 * s;
+        }
         if (opening || v.message[0]) y = job_card(dl, ImVec2(x0, y), W, s, v.message[0] ? v.message : "Connecting...", "", !opening);
+        if (opening && v.seeking && clean::button("cancel_any", "Cancel", ImVec2(x0, y + 4 * s), ImVec2(120 * s, 38 * s), clean::SECONDARY, s))
+            online_leave();
     } else {
         clean::draw_text(dl, clean::f_regular, is, ImVec2(x0, y), clean::u32(clean::text_dim), v.host ? "Your room's code" : "You're in room");
         y += is * 1.4f;

@@ -104,6 +104,7 @@ typedef struct {
     char online_name[24];   // online co-op (runtime/hle/online.c): this player's name ("": Player)
     int online_mode;        // the connection: 0 private relay, 1 direct first
     int online_delay;       // steps this player's buttons wait: 0 as the connection needs, else fixed
+    int online_public;      // the host's room is listed in the room service's lobby: "Join any public room" finds it
     float deadzone[2];   // the left / right stick's dead zone, a share of full tilt (0..DEADZONE_MAX): runtime/hle/input.c
     int straight_deg;    // the left stick within this many degrees of straight up or down reads straight (0..STRAIGHT_MAX;
                          // 0 off): walking straight in the Classic scheme, where sideways turns (issue #59)

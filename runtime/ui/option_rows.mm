@@ -1,6 +1,6 @@
 // Settings pages (see option_rows.h) in the menu's look (menu_look.h): option rows on the left - the name, and the value
 // on the row's right part - and the selected (controller) or hovered (mouse) row's explanation on a card at the right.
-// The selection (a red row with its value on a yellow plate) eases from row to row, and a page slides in as it opens.
+// The selection (a green row with its value on a yellow plate) eases from row to row, and a page slides in as it opens.
 #include <ctype.h>
 #include <math.h>
 #include <stdio.h>
@@ -92,7 +92,7 @@ static void arrow(ImDrawList *dl, ImVec2 c, float s, int dir, ImU32 col) {
 enum Kind { K_PLAIN, K_ARROWS, K_SWITCH, K_CHECK, K_RADIO, K_ACTION };
 
 // A row: the name on the left, the value on the right part; selected (the controller's cursor, or the mouse's with no
-// cursor showing): red, its value on a yellow plate. Returns 2 when activated (A / a click), -1 / +1 for left / right,
+// cursor showing): green, its value on a yellow plate. Returns 2 when activated (A / a click), -1 / +1 for left / right,
 // else 0. (sel: a switch's or a radio's state, else -1)
 static int row(const char *label, const std::string &value, bool changed, const char *desc, Kind kind, int sel = -1) {
     ImGui::PushID(label);
@@ -175,7 +175,7 @@ static int row(const char *label, const std::string &value, bool changed, const 
         for (int i = 0; i < 2; i++) {
             ImVec2 sa(vx + vw * 0.5f * i + 4 * k, p.y + 4 * k), sb(vx + vw * 0.5f * (i + 1) - 4 * k, q.y - 4 * k);
             bool on = (sel > 0) == (i == 1);
-            if (on) dl->AddRectFilled(sa, sb, u32(lit ? red : red_dark, a), 5 * k);
+            if (on) dl->AddRectFilled(sa, sb, u32(lit ? green : green_dark, a), 5 * k);
             ImVec2 z = measure(vpx, side[i]);
             draw_text(dl, vpx, ImVec2((sa.x + sb.x - z.x) * 0.5f, cy - z.y * 0.5f), on ? u32(text, a) : lit ? u32(ink, 0.55f * a) : u32(dim, a),
                       side[i]);
@@ -296,7 +296,7 @@ bool opt_text(const char *label, char *buf, size_t cap, const char *hint, const 
     p.x += gutter();
     float w = g_rows_w - gutter(), h = row_h(), vw = fmaxf(w * 0.36f, 150 * k), vx = p.x + w - vw, r = 7 * k;
     g_split.SetCurrentChannel(dl, CH_FILL);
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(red), r);
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), u32(green), r);
     dl->AddRectFilled(ImVec2(vx, p.y), ImVec2(p.x + w, p.y + h), u32(yellow), r, ImDrawFlags_RoundCornersRight);
     g_split.SetCurrentChannel(dl, CH_WORDS);
     ImVec2 lz = measure(label_px(), label);
@@ -317,7 +317,7 @@ bool opt_text(const char *label, char *buf, size_t cap, const char *hint, const 
 void opt_end(void) {
     ImGuiWindow *win = ImGui::GetCurrentWindow();
     ImDrawList *dl = ImGui::GetWindowDrawList();
-    // the selection: a red row with a yellow plate on its value's side, eased to the selected row (or the mouse's)
+    // the selection: a green row with a yellow plate on its value's side, eased to the selected row (or the mouse's)
     g_split.SetCurrentChannel(dl, CH_SELECT);
     float e = ease();
     if (g_have_target) {
@@ -329,7 +329,7 @@ void opt_end(void) {
     if (g_hl_shown && g_hl_alpha > 0.02f) {
         float x = win->Pos.x + gutter() - win->Scroll.x, y = win->Pos.y + g_hl_y - win->Scroll.y;
         float w = g_rows_w - gutter(), h = row_h(), vw = fmaxf(w * 0.36f, 150 * k), vx = x + w - vw, r = 7 * k;
-        dl->AddRectFilled(ImVec2(x, y), ImVec2(vx, y + h), u32(red, g_hl_alpha), r, ImDrawFlags_RoundCornersLeft);
+        dl->AddRectFilled(ImVec2(x, y), ImVec2(vx, y + h), u32(green, g_hl_alpha), r, ImDrawFlags_RoundCornersLeft);
         g_pop_t += ImGui::GetIO().DeltaTime;
         float pop = 1 + 0.07f * powf(fmaxf(0, 1 - g_pop_t / 0.14f), 2);
         ImVec2 c(vx + vw * 0.5f, y + h * 0.5f), half(vw * 0.5f * pop + 1 * k, h * 0.5f * pop + 1 * k);
@@ -364,7 +364,7 @@ void opt_end(void) {
         float gap = 26 * k, x0 = p.x + gap, x1 = p.x + avail.x, y0 = p.y + avail.y * 0.14f, y1 = p.y + avail.y, r = 10 * k;
         dl = ImGui::GetWindowDrawList();
         dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y1), u32(card), r);
-        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + 6 * k), u32(red), r, ImDrawFlags_RoundCornersTop);
+        dl->AddRectFilled(ImVec2(x0, y0), ImVec2(x1, y0 + 6 * k), u32(green), r, ImDrawFlags_RoundCornersTop);
         dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), u32(line), r, 0, fmaxf(1, 1.3f * k));
         float pad_x = 22 * k, tw = x1 - x0 - pad_x * 2, y = y0 + 20 * k, tpx = 28 * k, dpx = 21 * k;
         dl->PushClipRect(ImVec2(x0, y0), ImVec2(x1, y1 - 10 * k), true);

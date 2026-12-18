@@ -1,6 +1,7 @@
-// Reluxe's menu look (2026-12-16; user: "snappy like" the Super Mario Bros. Wonder port's menu): a red tab bar with
-// polka dots, navy rows - the name on the left, the value on the right - the selected row red with its value on a
-// yellow plate, yellow section headings, the selected row's explanation on a card at the right, the buttons along the
+// Reluxe's menu look (2026-12-16; user: "snappy like" the Super Mario Bros. Wonder port's menu; in this game's greens
+// since 2026-12-18, user: "change the colors on it to match the green themes from this game"): a green tab bar with
+// polka dots, deep green rows - the name on the left, the value on the right - the selected row green with its value
+// on a yellow plate, yellow section headings, the selected row's explanation on a card at the right, the buttons along the
 // bottom; all in the game's own MarioFont (game_font.h), and quick: the selection, the open tab's plate and a page
 // ease to their places in about a tenth of a second. Settings on the start screen (launcher.mm) and in the game
 // (menu.mm) both.
@@ -14,22 +15,26 @@
 #include "imgui_internal.h"
 
 namespace look {
-static const ImVec4 red(0.890f, 0.153f, 0.180f, 1);          // the tab bar, the selected row
-static const ImVec4 red_dot(0.945f, 0.290f, 0.310f, 1);      // the bar's polka dots
-static const ImVec4 red_dark(0.565f, 0.063f, 0.086f, 1);     // a switch's chosen side
+// The game's greens, as it draws them (its course card before a course, measured in a test's shot): the pill-shaped
+// banner (#009636), the zigzag band with its polka dots (#00b454), the deep green edging its lettering (#005a18) and
+// the card's mint (#e4fce4); the rows in deep greens of the same hue; the yellow of its selection corners
+static const ImVec4 green(0.000f, 0.588f, 0.212f, 1);        // the selected row, the card's top (the banner)
+static const ImVec4 green_bar(0.000f, 0.706f, 0.329f, 1);    // the tab bar (the zigzag band)
+static const ImVec4 green_dot(0.180f, 0.800f, 0.447f, 1);    // the bar's polka dots
+static const ImVec4 green_dark(0.000f, 0.447f, 0.165f, 1);   // a switch's chosen side
 static const ImVec4 yellow(1.000f, 0.839f, 0.149f, 1);       // the selected value's plate, headings
 static const ImVec4 yellow_lo(0.973f, 0.706f, 0.071f, 1);    // ... its lower edge
-static const ImVec4 backdrop(0.047f, 0.075f, 0.231f, 0.82f); // over the game
-static const ImVec4 row_fill(0.110f, 0.169f, 0.447f, 1);     // a row
-static const ImVec4 row_hot(0.153f, 0.224f, 0.553f, 1);      // ... under the mouse
-static const ImVec4 row_value(0.078f, 0.125f, 0.365f, 1);    // its value's side
-static const ImVec4 line(0.247f, 0.333f, 0.698f, 1);         // rows' and cards' edges
-static const ImVec4 card(0.063f, 0.106f, 0.322f, 0.97f);     // the explanation's card
-static const ImVec4 ink(0.086f, 0.102f, 0.278f, 1);          // words on yellow
+static const ImVec4 backdrop(0.008f, 0.125f, 0.051f, 0.82f); // over the game
+static const ImVec4 row_fill(0.043f, 0.298f, 0.125f, 1);     // a row
+static const ImVec4 row_hot(0.059f, 0.369f, 0.157f, 1);      // ... under the mouse
+static const ImVec4 row_value(0.024f, 0.227f, 0.094f, 1);    // its value's side
+static const ImVec4 line(0.118f, 0.557f, 0.255f, 1);         // rows' and cards' edges
+static const ImVec4 card(0.020f, 0.180f, 0.078f, 0.97f);     // the explanation's card
+static const ImVec4 ink(0.000f, 0.247f, 0.071f, 1);          // words on yellow
 static const ImVec4 text(1, 1, 1, 1);
-static const ImVec4 dim(0.580f, 0.643f, 0.851f, 1);          // a switch's other side, grayed-out rows
-static const ImVec4 sand(0.941f, 0.910f, 0.831f, 1);         // the buttons' caps along the bottom
-static const ImVec4 changed(1.000f, 0.839f, 0.149f, 1);      // a value not the default (on a navy row)
+static const ImVec4 dim(0.612f, 0.788f, 0.659f, 1);          // a switch's other side, grayed-out rows
+static const ImVec4 sand(0.894f, 0.988f, 0.894f, 1);         // the buttons' caps along the bottom (the card's mint)
+static const ImVec4 changed(1.000f, 0.839f, 0.149f, 1);      // a value not the default (on a green row)
 
 inline ImU32 u32(const ImVec4 &c, float alpha = 1) {
     return ImGui::ColorConvertFloat4ToU32(ImVec4(c.x, c.y, c.z, c.w * alpha));
@@ -99,16 +104,16 @@ inline void apply(ImGuiStyle &st, float s) {
     c[ImGuiCol_FrameBgHovered] = c[ImGuiCol_FrameBgActive] = row_hot;
     c[ImGuiCol_Button] = row_fill;
     c[ImGuiCol_ButtonHovered] = row_hot;
-    c[ImGuiCol_ButtonActive] = red;
+    c[ImGuiCol_ButtonActive] = green;
     c[ImGuiCol_Header] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_HeaderHovered] = row_hot;
-    c[ImGuiCol_HeaderActive] = red;
+    c[ImGuiCol_HeaderActive] = green;
     c[ImGuiCol_CheckMark] = yellow;
     c[ImGuiCol_SliderGrab] = yellow;
     c[ImGuiCol_SliderGrabActive] = yellow_lo;
     c[ImGuiCol_NavCursor] = yellow;
     c[ImGuiCol_Separator] = line;
-    c[ImGuiCol_TextSelectedBg] = ImVec4(red.x, red.y, red.z, 0.5f);
+    c[ImGuiCol_TextSelectedBg] = ImVec4(green.x, green.y, green.z, 0.5f);
     c[ImGuiCol_ModalWindowDimBg] = ImVec4(0, 0, 0, 0.55f);
     c[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
     c[ImGuiCol_ScrollbarGrab] = yellow;

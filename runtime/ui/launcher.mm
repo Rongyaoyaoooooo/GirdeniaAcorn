@@ -829,11 +829,11 @@ static void popup_heading(const char *t, float size) {
     clean::draw_text(ImGui::GetWindowDrawList(), clean::f_bold, size, p, clean::u32(clean::text), t, wrap);
     ImGui::Dummy(ImVec2(wrap, z.y + size * 0.4f));
 }
-// A popup's button: the start screen's, or in Settings the menu's (red when it's the one that acts)
+// A popup's button: the start screen's, or in Settings the menu's (green when it's the one that acts)
 static bool popup_button(const char *id, const char *label, ImVec2 size, clean::Kind kind, float s, clean::Icon ic = clean::I_NONE) {
     if (!look::active) return clean::button(id, label, ImGui::GetCursorScreenPos(), size, kind, s, ic);
     bool hot = kind == clean::PRIMARY || kind == clean::DANGER_SOLID;
-    if (hot) ImGui::PushStyleColor(ImGuiCol_Button, look::red), ImGui::PushStyleColor(ImGuiCol_ButtonHovered, look::red_dot);
+    if (hot) ImGui::PushStyleColor(ImGuiCol_Button, look::green), ImGui::PushStyleColor(ImGuiCol_ButtonHovered, look::green_dot);
     ImGui::PushID(id);
     bool r = ImGui::Button(label, size);
     ImGui::PopID();
@@ -2204,7 +2204,7 @@ extern "C" void launcher_run(const char *root) {
                 if (online_page(ds, s, typing)) page = MAIN, g_refocus = ONLINE;
                 if (online_go()) play = true, online_start = true;  // (everyone has the host's save: the game)
             } else if (page == SETTINGS) {
-                // Reluxe's Settings (runtime/ui/menu.mm), as in the game: the whole window in the menu's look - the red
+                // Reluxe's Settings (runtime/ui/menu.mm), as in the game: the whole window in the menu's look - the green
                 // tab bar (LB / RB), the pages' rows, the buttons along the bottom; B / Esc or Close back here
                 if (menu_settings_screen(ds, false, prelaunch_tab, g_icons, g_game_fonts.big, g_game_fonts.small)) {
                     bind_capture_cancel();

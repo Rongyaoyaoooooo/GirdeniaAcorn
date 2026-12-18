@@ -18,7 +18,7 @@ extern "C" {
 }
 
 // the chosen button's color and a binding not the default's (menu_look.h)
-static ImVec4 chosen_col(void) { return look::red; }
+static ImVec4 chosen_col(void) { return look::green; }
 static ImVec4 changed_col(void) { return look::yellow; }
 
 static const char *keys_name(const int *k, int n, char *buf, size_t size) {  // "E + 1"

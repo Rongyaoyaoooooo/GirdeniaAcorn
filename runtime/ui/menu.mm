@@ -2184,7 +2184,7 @@ static void tab_controls_rows(void) {
         ImDrawList *dl = ImGui::GetWindowDrawList();
         dl->AddCircleFilled(c, r, look::u32(look::row_value), 40);
         dl->AddCircle(c, r, look::u32(look::line), 40, fmaxf(1.0f, k));
-        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), look::u32(look::red, 0.6f), 24);
+        if (dz > 0) dl->AddCircleFilled(c, fmaxf(r * dz, 2 * k), look::u32(look::green, 0.6f), 24);
         if (i == 0 && g_settings.straight_deg > 0) {
             float an = g_settings.straight_deg * 3.14159265f / 180;
             for (int sg = -1; sg <= 1; sg += 2)
@@ -2442,7 +2442,7 @@ extern "C" int menu_keyboard_run(const char *initial, int max_len, char *out, in
 // The tab bar and its pages, into the current window: the in-game menu, and the start screen's Settings (in_game
 // false: nothing of the game is loaded yet - the tabs that need it are grayed out; prelaunch: the start screen's own
 // first tab, game files and fonts, drawn by launcher.mm).
-// the frame menu_settings_screen lays out (screen pixels): the red bar's height, the 16:9 box the tabs and pages sit in,
+// the frame menu_settings_screen lays out (screen pixels): the green bar's height, the 16:9 box the tabs and pages sit in,
 // the page's top and bottom; the button names' set (glyphs.h ICONS_*)
 static struct { float bar_h, x0, x1, page_y0, page_y1; } g_frame;
 static int g_icons = ICONS_XBOX;
@@ -2497,7 +2497,7 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
     g_tab = tabs[cur].id;
     g_tab_request = -2;
 
-    // the tabs on the red bar (menu_settings_screen draws it): the open one on a white plate that slides to it; the
+    // the tabs on the green bar (menu_settings_screen draws it): the open one on a white plate that slides to it; the
     // controller's cursor, a yellow line under its tab; L / R's buttons at the ends
     using look::k;
     ImDrawList *dl = ImGui::GetWindowDrawList();
@@ -2543,9 +2543,9 @@ static void tabs_body(float scale, bool in_game, void (*prelaunch)(float)) {
         if (ImGui::IsItemHovered() && i != cur)
             dl->AddRectFilled(ImVec2(xs[i], y), ImVec2(xs[i] + ws[i], y + ph), look::u32(look::text, 0.18f), ph * 0.5f);
         ImVec2 z = look::measure(px, t.name);
-        // (the open tab's words red once its plate is under them)
+        // (the open tab's words green once its plate is under them)
         bool on_plate = i == cur && fabsf(pill_x - xs[i]) < ws[i] * 0.5f;
-        look::draw_text(dl, px, ImVec2(xs[i] + padx, y + (ph - z.y) * 0.5f), on_plate ? look::u32(look::red) : look::u32(look::text, t.on ? 1 : 0.5f),
+        look::draw_text(dl, px, ImVec2(xs[i] + padx, y + (ph - z.y) * 0.5f), on_plate ? look::u32(look::green) : look::u32(look::text, t.on ? 1 : 0.5f),
                         t.name);
         if (lit) dl->AddRectFilled(ImVec2(xs[i] + padx, y + ph + 3 * k), ImVec2(xs[i] + ws[i] - padx, y + ph + 7 * k), look::u32(look::yellow), 2 * k);
         ImGui::EndDisabled();
@@ -2635,7 +2635,7 @@ bool menu_settings_screen(ImVec2 ds, bool in_game, void (*prelaunch)(float), int
     float keep_scale = io.FontGlobalScale;
     ImFont *body = look::font_for(21 * k);
     io.FontGlobalScale = 21 * k / body->FontSize;  // (ImGui's own widgets' words: 21 px on a 720-line screen)
-    // the game dimmed under it: navy, a little lighter to the right
+    // the game dimmed under it: deep green, a little lighter to the right
     ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor(ImVec2(0, 0), ds, look::u32(look::backdrop), look::u32(look::backdrop, 0.6f),
                                                             look::u32(look::backdrop, 0.6f), look::u32(look::backdrop));
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
@@ -2646,14 +2646,14 @@ bool menu_settings_screen(ImVec2 ds, bool in_game, void (*prelaunch)(float), int
                                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar(2);
     ImGui::PushFont(body);
-    {   // the red bar, its polka dots, a white line under it
+    {   // the green bar, its polka dots, a white line under it
         ImDrawList *dl = ImGui::GetWindowDrawList();
         float bh = g_frame.bar_h, sp = 22 * k;
-        dl->AddRectFilled(ImVec2(0, 0), ImVec2(ds.x, bh), look::u32(look::red));
+        dl->AddRectFilled(ImVec2(0, 0), ImVec2(ds.x, bh), look::u32(look::green_bar));
         dl->PushClipRect(ImVec2(0, 0), ImVec2(ds.x, bh), true);
         for (int j = 0; j * sp * 0.87f < bh + sp; j++)
             for (int i = -1; i * sp < ds.x + sp; i++)
-                dl->AddCircleFilled(ImVec2(i * sp + (j & 1) * sp * 0.5f, j * sp * 0.87f + 5 * k), 3.6f * k, look::u32(look::red_dot, 0.6f), 10);
+                dl->AddCircleFilled(ImVec2(i * sp + (j & 1) * sp * 0.5f, j * sp * 0.87f + 5 * k), 3.6f * k, look::u32(look::green_dot, 0.6f), 10);
         dl->PopClipRect();
         dl->AddRectFilled(ImVec2(0, bh), ImVec2(ds.x, bh + 3 * k), look::u32(look::text));
     }

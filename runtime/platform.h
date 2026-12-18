@@ -46,6 +46,11 @@ uint64_t plat_now_ns(void);                // monotonic
 void plat_sleep_until_ns(uint64_t t);      // precise wait for plat_now_ns() >= t
 void plat_thread_realtime(uint64_t period_ns);  // periodic timing thread (vsync): don't coalesce its timers
 void plat_thread_background(void);  // work that can wait (shader builds): the game's threads come first
+// The game running (true) or the start screen (false): ahead of other programs' ordinary work. Windows: the process at
+// above-normal priority - a compile on every core beside it (another program's) starved the game's threads: loading
+// took three times as long, and online the other players waited (2026-12-18). Elsewhere a program can't raise itself.
+// Returns whether it's ahead now.
+bool plat_process_ahead(bool on);
 // The calling thread is one of the frame's critical threads: on Windows, no power throttling (EcoQoS) for it and, on a
 // hybrid CPU, a preference for the performance cores (selected CPU sets; LARECOMP_PCORE=0: off). Elsewhere a no-op.
 enum { PLAT_PERF_GAME, PLAT_PERF_RENDER, PLAT_PERF_VSYNC };

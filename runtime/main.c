@@ -288,6 +288,7 @@ int main(int argc, char **argv) {
     for (bool title = !skip_launcher;;) {
         if (title) {  // start screen (runtime/ui/launcher.mm): game files setup, seed choice, settings
             extern void launcher_run(const char *root);
+            plat_process_ahead(false);  // (the start screen: as any program)
             launcher_run(root);
         }
         if (!options.root[0]) root = title_root(title_index());  // (the game picked)
@@ -296,6 +297,13 @@ int main(int argc, char **argv) {
         free((void *)g_romfs_dir);
         g_romfs_dir = strdup(romfs);
         LOG("[title] %s (%s v%s), from %s\n", title_now()->port, title_now()->name, title_now()->version, root);
+        {   // ahead of other programs' work while the game runs ((test) LARECOMP_PRIORITY=normal: not)
+            const char *pe = getenv("LARECOMP_PRIORITY");
+            bool ahead = !(pe && !strcmp(pe, "normal")) && plat_process_ahead(true);
+            static bool said;
+            if (!said || ahead) LOG("[pc] priority: %s\n", ahead ? "above normal while the game runs (ahead of other programs' work)"
+                                                               : "normal"), said = true;
+        }
         extern void online_test_room(void), online_booted(bool up);  // runtime/hle/online.c
         extern bool online_playing(void), online_lost(void);
         online_test_room();

@@ -58,15 +58,25 @@ static void lives_frame(void) {
 }
 
 // ---- The course timer stands still: it keeps the time it had when the cheat came on (or the course began); a new
-// course, or the same one again, starts it from its own time
+// course, or the same one again, starts it from its own time.
+// Never kept on 100 (shown rounded up: over 99 s, up to 100), where the game hurries the music: entering an area with
+// the time there, its music never starts. Every New Super Luigi U course starts at 100, so with the cheat on the cave
+// behind 1-2's pipe was silent (2026-12-18; held at 99.0002 s: silent, at 99.0000 s: plays; it isn't the course's own
+// starting time the game compares, a start moved to 150 changed nothing). Once the timer runs it is kept at 99
+// instead, as it would show a second later anyway.
+#define HURRY_TIME (100u << 12)  // (the timer's 1/4096 s)
 static void timer_frame(void) {
     static uint32_t kept;
     uint32_t tm = object_at(TIMER_PTR, TIMER_VT);
     if (!tm || !ONLINE_RULE(stop_time, g_settings.cheat_stop_time)) { kept = 0; return; }
     volatile uint32_t *t = g32(tm + 0x14);
     uint32_t now = *t;
-    if (kept && now < kept && kept - now < 0x10000u) *t = kept, cheat_used("the course timer kept");
-    else kept = now;
+    if (kept && now < kept && kept - now < 0x10000u) {
+        if (kept > HURRY_TIME - 0x1000u && kept <= HURRY_TIME) kept = HURRY_TIME - 0x1000u;
+        *t = kept, cheat_used("the course timer kept");
+    } else {
+        kept = now;
+    }
 }
 
 // (debug) LARECOMP_LOG_SCENE=1: the course timer's object and the lives as they change

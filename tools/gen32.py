@@ -105,6 +105,18 @@ def fname(g):
     return f'f_{g:x}'
 
 
+def flags_set(w):
+    """An A32 instruction that may change the condition flags (or ends a straight run: a branch, svc, the
+    unconditional space): the search for a jump table's bound stops at it"""
+    if w >> 28 == 15 or w & 0x0F000000 == 0x0F000000: return True     # unconditional space, svc
+    if w & 0x0E000000 == 0x0A000000: return True                       # b / bl
+    if w & 0x0FFF0FFF == 0x0EF10A10: return True                       # vmrs APSR_nzcv, fpscr
+    if w & 0x0FFFFFF0 == 0x012FFF10 or w & 0x0FFFFFF0 == 0x012FFF30: return True  # bx / blx register
+    if w & 0x0C000000 == 0 and w & 1 << 20 and not (w & 0x0F900000 == 0x01000000): return True  # data processing, S (cmp...)
+    if w & 0x0FB00000 == 0x03200000 or w & 0x0FB000F0 == 0x01200000: return True  # msr
+    return False
+
+
 class Module:
     def __init__(self, name, path, base):
         self.name, self.base = name, base
@@ -172,11 +184,21 @@ class Module:
                     break
             if base is not None: break
         if base is None or not self.in_text(base): return None
-        # the bound: `cmp ri, #n` then `bhi` / `bhs` past the table (some targets lie before it: a loop's start)
+        # the bound: `cmp ri, #n` then `bhi` / `bhs` past the table (some targets lie before it: a loop's start). The
+        # branch may come up to two instructions after the compare, past ones that leave the flags alone (main 0xa03818:
+        # `cmp r1, #0xf`, `vmov.f32 s0, s2`, `bhi`; read as the `cmp r1, #1` before it, the table was 2 entries of 16 and
+        # New Super Luigi U crashed in 1-1 on the 9th, issue #5); the nearest such compare is the table's.
         count = None
         for b in range(a - 4, max(self.lo, a - 64), -4):
-            w, w2 = self.word(b), self.word(b + 4)
-            if w & 0x0FF0F000 == 0x03500000 and w2 & 0x0F000000 == 0x0A000000 and w2 >> 28 in (8, 2):
+            w, w2 = self.word(b), None
+            if w & 0x0FF0F000 != 0x03500000: continue
+            for c in (b + 4, b + 8, b + 12):
+                if c >= a: break
+                wc = self.word(c)
+                if wc & 0x0F000000 == 0x0A000000 or flags_set(wc):
+                    w2 = wc
+                    break
+            if w2 is not None and w2 & 0x0F000000 == 0x0A000000 and w2 >> 28 in (8, 2):
                 rot = (w >> 8 & 15) * 2
                 n = ((w & 0xFF) >> rot | (w & 0xFF) << (32 - rot)) & 0xFFFFFFFF if rot else w & 0xFF
                 count = n + 1 if w2 >> 28 == 8 else n

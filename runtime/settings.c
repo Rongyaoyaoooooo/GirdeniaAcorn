@@ -114,16 +114,15 @@ static int res_snap(int lines) {
 }
 
 // The game's own text languages, as the Switch codes them: the game picks its text and region from the language it
-// reads back (runtime/services/am.c; its table: COsContext::COsContext). That table also knows Portuguese, Russian
-// and "zh-TW" (the Switch's older Taiwanese, a language of its own there), but the game has no text for them: told
-// either of the last two it crashed building the HUD (CHudVisorBeamMenuMP1, its visor menu's text pane not there;
-// issue #21). Its Traditional Chinese is "zh-Hant". A console only ever reports one of the game's own languages
-// (GetDesiredLanguage chooses among them), so these are the ones offered: each loads a save.
-const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "ko",
-                                                   "zh-CN", "zh-Hant"};
+// reads back (runtime/services/am.c). New Super Mario Bros. U Deluxe has Portuguese and Russian text too
+// (Message/CommonMsg_EUpt / _EUru; a Brazilian translation mod replaces the first, discussion #1): left out of the list
+// this port started with (Metroid Prime Remastered has no text for them and crashed told either), offered here. A
+// console only ever reports one of the game's own languages (GetDesiredLanguage chooses among them).
+const char *const g_language_codes[N_LANGUAGES] = {"auto", "ja", "en-US", "es", "fr", "de", "it", "nl", "pt", "ru",
+                                                   "ko", "zh-CN", "zh-Hant"};
 const char *const g_language_names[N_LANGUAGES] = {"Auto", "Japanese", "English", "Spanish", "French", "German",
-                                                   "Italian", "Dutch", "Korean", "Chinese (Simplified)",
-                                                   "Chinese (Traditional)"};
+                                                   "Italian", "Dutch", "Portuguese", "Russian", "Korean",
+                                                   "Chinese (Simplified)", "Chinese (Traditional)"};
 
 // LANG_AUTO: the host's own language (LANG=es_ES.UTF-8 -> es), en-US when it is none of the game's. Linux only:
 // macOS / Windows apps get no locale variables from the system, so Auto is English there (pick one in settings).
@@ -139,7 +138,8 @@ static const char *host_language(void) {
     size_t n = 0;
     for (const char *p = e; *p && *p != '.' && *p != '@' && *p != '_' && n < sizeof l - 1; p++) l[n++] = *p;
     static const struct { const char *loc, *code; } map[] = {{"ja", "ja"}, {"ko", "ko"}, {"nl", "nl"}, {"de", "de"},
-                                                             {"it", "it"}, {"fr", "fr"}, {"es", "es"}};
+                                                             {"it", "it"}, {"fr", "fr"}, {"es", "es"},
+                                                             {"pt", "pt"}, {"ru", "ru"}};
     for (size_t i = 0; i < sizeof map / sizeof *map; i++)
         if (!strcmp(l, map[i].loc)) return map[i].code;
     if (!strcmp(l, "zh")) return e[n] == '_' && (e[n + 1] == 'T' || e[n + 1] == 'H') ? "zh-Hant" : "zh-CN";  // (TW / HK)

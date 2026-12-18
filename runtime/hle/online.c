@@ -128,6 +128,8 @@ static struct {
     bool relay;
     uint64_t opened, lost_at, retry_at, sent;
     bool dirty;
+    bool lobby;                     // "Join any public room": the lobby's open, its list asked for again and again
+    uint64_t lobby_until, lobby_asked;
 } S;
 
 static uint64_t now_ms(void) { return plat_now_ns() / 1000000ull; }
@@ -908,7 +910,10 @@ static void svc_message(const char *j) {
         char name[60], msg[200];
         json_str(j, "code", O.code, sizeof O.code);
         json_esc(name, sizeof name, O.name[0]);
-        snprintf(msg, sizeof msg, "{\"t\":\"create\",\"scene\":1,\"max\":%d,\"name\":\"%s\",\"public\":false,\"info\":\"\"}", ONLINE_PLAYERS, name);
+        const char *pe = getenv("LARECOMP_ONLINE_PUBLIC");  // (tests)
+        bool pub = pe ? atoi(pe) != 0 : g_settings.online_public != 0;
+        snprintf(msg, sizeof msg, "{\"t\":\"create\",\"scene\":1,\"max\":%d,\"name\":\"%s\",\"public\":%s,\"info\":\"\"}", ONLINE_PLAYERS,
+                 name, pub ? "true" : "false");
         svc_send(msg);
     } else if (!strcmp(t, "created") || !strcmp(t, "joined")) {
         json_ice(j);
@@ -935,6 +940,35 @@ static void svc_message(const char *j) {
             say("Connecting to the host...");
             if (!p->pc) leave_("The connection couldn't be made.");
         }
+    } else if (!strcmp(t, "rooms") && S.lobby) {  // the lobby: {t: "rooms", rooms: [{code, name, players, max, info}]}
+        char best[8] = "";
+        long most = -1;
+        int listed = 0;
+        for (const char *p = strstr(j, "\"rooms\":["); p;) {
+            const char *o = strchr(p + 1, '{'), *end = o ? strchr(o, '}') : NULL;
+            if (!o || !end) break;
+            size_t n = (size_t)(end - o + 1);
+            char *obj = malloc(n + 1), code[8] = "";
+            if (!obj) break;
+            memcpy(obj, o, n), obj[n] = 0;
+            long players = json_int(obj, "players", 0), max = json_int(obj, "max", ONLINE_PLAYERS);
+            if (json_str(obj, "code", code, sizeof code) && strlen(code) == 6) {
+                listed++;
+                if (players < max && players > most) most = players, snprintf(best, sizeof best, "%s", code);  // (ties: the first)
+            }
+            free(obj);
+            p = end;
+        }
+        if (best[0]) {
+            char path[64];
+            LOG("[online] public rooms: %d listed; joining the fullest with space (%ld players)\n", listed, most);
+            S.lobby = false;
+            snprintf(O.code, sizeof O.code, "%s", best);
+            say("Looking for the room...");
+            snprintf(path, sizeof path, "/v1/join/%s?proto=" SERVICE_PROTO, best);
+            svc_open(path);
+            if (S.failed) leave_(svc_why(S.why));
+        }
     } else if (!strcmp(t, "resumed")) S.lost_at = 0, S.dirty = true;
     else if (!strcmp(t, "member")) seat_peer((int)json_int(j, "id", 0), true);
     else if (!strcmp(t, "left")) {
@@ -954,6 +988,7 @@ static void svc_message(const char *j) {
 static void svc_lost(void) {
     if (S.ws) nr_ws_close(S.ws);
     S.ws = 0, S.open = false;
+    if (S.lobby) return;  // (opened again by tick until it finds a room or the time is up)
     if (O.host && S.created && O.phase == ON_ROOM) {  // (the room waits a minute for its host)
         if (!S.lost_at) S.lost_at = now_ms(), LOG("[online] the room service's connection dropped: reconnecting\n");
         S.retry_at = now_ms() + 3000;
@@ -1098,6 +1133,13 @@ static void tick(void) {
         svc_send(msg);
         S.dirty = false, S.sent = t;
     }
+    if (S.lobby) {  // "Join any public room": the lobby's list every 2 s, 8 s in all
+        if (t >= S.lobby_until) {
+            LOG("[online] no public room with space found in 8 s\n");
+            leave_("No public rooms right now: host one, or try again.");
+        } else if (!S.ws && t - S.opened > 1500) svc_open("/v1/lobby?game=" GAME_ID "&proto=" SERVICE_PROTO);
+        else if (S.ws && S.open && t - S.lobby_asked >= 2000) svc_send("{\"t\":\"list\"}"), S.lobby_asked = t;
+    }
     if (S.lost_at && !S.ws && t >= S.retry_at) {
         char path[200];
         snprintf(path, sizeof path, "/v1/host/%s?token=%s&proto=" SERVICE_PROTO, O.code, S.token);
@@ -1241,6 +1283,18 @@ void online_join(const char *code) {
     pthread_cond_broadcast(&g_cv);
     pthread_mutex_unlock(&g_m);
 }
+void online_join_any(void) {
+    if (!nr_available()) return;
+    pthread_mutex_lock(&g_m);
+    begin(false);
+    say("Looking for a public room...");
+    LOG("[online] looking for a public room\n");
+    S.lobby = true, S.lobby_until = now_ms() + 8000, S.lobby_asked = 0;
+    svc_open("/v1/lobby?game=" GAME_ID "&proto=" SERVICE_PROTO);
+    if (S.failed) S.lobby = false, leave_(svc_why(S.why));
+    pthread_cond_broadcast(&g_cv);
+    pthread_mutex_unlock(&g_m);
+}
 void online_start(void) {
     pthread_mutex_lock(&g_m);
     start_();
@@ -1285,17 +1339,19 @@ void online_view(OnlineView *v) {
         if (p->pc) nr_pc_route(p->pc, v->p[i].route, sizeof v->p[i].route, NULL);
     }
     v->waiting_for = O.waiting;
+    v->seeking = S.lobby;
     v->waited_ms = O.waiting >= 0 ? (int)(now_ms() - O.wait_since) : 0;
     pthread_mutex_unlock(&g_m);
 }
 
-// (tests) LARECOMP_ONLINE=host:<players> | join: a room without the start screen; the host starts once that many are in.
+// (tests) LARECOMP_ONLINE=host:<players> | join | any: a room without the start screen; the host starts once that many are in.
 // LARECOMP_ONLINE_CODE_FILE: the host writes the code there, a guest reads it there
 void online_test_room(void) {
     const char *e = getenv("LARECOMP_ONLINE"), *cf = getenv("LARECOMP_ONLINE_CODE_FILE");
     if (!e) return;
     int want = !strncmp(e, "host", 4) ? (strchr(e, ':') ? atoi(strchr(e, ':') + 1) : 2) : 0;
     if (want) online_host();
+    else if (!strcmp(e, "any")) online_join_any();  // (LARECOMP_ONLINE=any: Join any public room)
     else {
         char code[16] = "";
         for (int i = 0; i < 600 && strlen(code) < 6; i++) {

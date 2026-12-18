@@ -9,7 +9,10 @@ keeps all of that but the code: for each stage, where its code is in the game's 
 in its shader archives (romfs shaders/*.bfsha.zst: zstd, the binaries right in the data - an NVN header, 78 56 34 12,
 before each; decompressed with the zstd tool). Metroid Prime Remastered's were in its materials: each MTRL asset in a
 .pak (RFRM > MTRL form, zlib from 0x20) holds zlib streams with the binaries in them, and MaterialArchive.arc holds
-such streams as they are. The runtime unpacks what the list names from the player's files, takes the code, and
+such streams as they are. New Super Mario Bros. U Deluxe's are in its models, effects, packs and shader archives (romfs
+**/*.szs: Yaz0, or files as they are - kind 3, the whole file, the binaries right in its data) and in its main program
+(kind 4: ../exefs/main, the NSO's segments unpacked to its image); every game file is looked at, in parallel.
+The runtime unpacks what the list names from the player's files, takes the code, and
 checks it against the program's hash (its ckey: keys and code), so another version of the game file just finds
 nothing. No code of the game's is in the list: the program records (keys, lengths, ckey), the locations, and the
 pipeline records (render state: formats, vertex layout, blend).
@@ -23,7 +26,8 @@ List format (little-endian; zlib, then base64 in the .inc):
   nfiles x { u16 length, the file's romfs path (UTF-8) }
   nprogs x { prog_size bytes: the program's record; for each of its stages a location:
              u16 file, u16 kind (1: an MTRL asset at outer_off, outer_size bytes; 0: the stream right in the file;
-             2: the whole file zstd-compressed, the code in its data), u32 outer_size, u64 outer_off, u32 inner_off
+             2: the whole file zstd-compressed, the code in its data; 3: the whole file, Yaz0 or as it is, the code in
+             its data; 4: an NSO's image, its segments unpacked), u32 outer_size, u64 outer_off, u32 inner_off
              (the zlib stream: in the asset's data, or in the file; kind 2: none), u32 code_off (where the stage's
              code starts in that stream's data, or the file's) }
   npipes x { pipe_size bytes: the pipeline's record }
@@ -131,6 +135,94 @@ def inner_streams(buf):
     return out
 
 
+def yaz0(d):
+    """a Yaz0 file's data (an .szs), or the data as it is if it isn't one"""
+    if d[:4] != b"Yaz0":
+        return d
+    n = int.from_bytes(d[4:8], "big")
+    out = bytearray(n)
+    s, o = 16, 0
+    while o < n:
+        code = d[s]
+        s += 1
+        for bit in range(7, -1, -1):
+            if o >= n:
+                break
+            if code >> bit & 1:
+                out[o] = d[s]
+                o += 1
+                s += 1
+                continue
+            b1, b2 = d[s], d[s + 1]
+            s += 2
+            dist, cnt = ((b1 & 15) << 8 | b2) + 1, b1 >> 4
+            if cnt == 0:
+                cnt = d[s] + 0x12
+                s += 1
+            else:
+                cnt += 2
+            for _ in range(cnt):
+                out[o] = out[o - dist]
+                o += 1
+    return bytes(out)
+
+
+_NX_CODES = None  # (each worker's: first code bytes -> [(index, code)] of the recorded stages)
+
+
+def _nx_init(codes):
+    global _NX_CODES
+    _NX_CODES = codes
+
+
+def _nx_scan(job):
+    """one file: where the recorded stages' code is in its data (Yaz0 unpacked; an NSO's image) - [(index, pos)]"""
+    path, rel, kind = job
+    try:
+        raw = open(path, "rb").read()
+        if kind == 4:
+            sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+            from gen32 import Nso32
+            data = bytes(Nso32(path).image)
+        elif raw[:4] == b"Yaz0" or NVN_HDR in raw:
+            data = yaz0(raw)
+        else:
+            return rel, kind, []
+    except Exception:
+        return rel, kind, []
+    out, p = [], data.find(NVN_HDR)
+    while p >= 0:
+        for i, c in _NX_CODES.get(data[p + 0x30:p + 0x70], ()):
+            if data[p + 0x30:p + len(c)] == c[0x30:]:
+                out.append((i, p))
+        p = data.find(NVN_HDR, p + 4)
+    return rel, kind, out
+
+
+def nx_locations(romfs, stage_codes):
+    """NSMBUD: each recorded stage's places in the game files - {index: [(rel, kind, pos)]}"""
+    from multiprocessing import Pool
+    codes = collections.defaultdict(list)
+    for i, c in enumerate(stage_codes):
+        codes[c[0x30:0x70]].append((i, c))
+    jobs = []
+    for root, _, fs in sorted(os.walk(romfs)):
+        for f in sorted(fs):
+            if f.endswith((".bfsar", ".bwav", ".bfstm", ".bfstp", ".mp4", ".arc", ".pak", ".zst")):
+                continue  # (sound and video; the other games' kinds are indexed as before)
+            full = os.path.join(root, f)
+            jobs.append((full, os.path.relpath(full, romfs).replace(os.sep, "/"), 3))
+    main_nso = os.path.join(romfs, "..", "exefs", "main")
+    if os.path.exists(main_nso):
+        jobs.append((main_nso, "../exefs/main", 4))
+    found = collections.defaultdict(list)
+    with Pool(min(16, os.cpu_count() or 4), initializer=_nx_init, initargs=(dict(codes),)) as pool:
+        for rel, kind, hits in pool.imap_unordered(_nx_scan, jobs, chunksize=4):
+            for i, pos in hits:
+                found[i].append((rel, kind, pos))
+    return found
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--romfs", required=True)
@@ -212,7 +304,20 @@ def main():
                         files.append(rel)
                         fi = len(files) - 1
                     index(fi, 1, aoff, s1, inner_streams(outer))
-    print("game files: %d with shaders, %d shader binaries indexed" % (len(files), sum(map(len, where.values()))))
+    # NSMBUD's (kinds 3 and 4): the recorded stages looked for in every game file, each found place checked already
+    stage_codes = sorted({c for _, code in progs for c in code})
+    nx = nx_locations(a.romfs, stage_codes)
+    nx_where, nx_file = {}, {}
+    for i, places in nx.items():
+        ws = []
+        for rel, kind, pos in places:
+            if rel not in nx_file:
+                files.append(rel)
+                nx_file[rel] = len(files) - 1
+            ws.append((nx_file[rel], kind, 0, 0, 0, pos, None))
+        nx_where[stage_codes[i]] = ws
+    print("game files: %d with shaders, %d shader binaries indexed, %d recorded stages found in %d more files" %
+          (len(files), sum(map(len, where.values())), len(nx_where), len(nx_file)))
     datas = {}  # (file, kind, outer_off, inner_off) -> its data, for the compute programs' code
     for ws in where.values():
         for w in ws:
@@ -224,7 +329,7 @@ def main():
         cs = []
         for c in code:
             ok = [w for w in where.get(c[0x30:0x70], []) if w[6][w[5] + 0x30:w[5] + len(c)] == c[0x30:]]
-            cs.append(ok)
+            cs.append(ok + nx_where.get(c, []))
         cand.append(cs)
     supply = collections.Counter()
     for cs in cand:

@@ -1464,8 +1464,13 @@ void ui_window_init(void) {
     // (Video > Pre-load shaders: while the start screen is up) - when the game is set up. Before Setup the shipped
     // shader list can't read the game's files: a pre-load then found nothing and ran once for the whole session, the
     // first one after Setup (issue #8: an 8 s freeze in the castle). The start screen starts it once Setup is done.
+    // (The game's own folder: asked about the data root, it never was ready, and the pre-load never ran - not from the
+    // start screen either, which had no call of its own: every session built every shader again as it was first drawn,
+    // 2026-12-17.)
     extern bool prime_game_ready(const char *root);  // runtime/ui/launcher.mm
-    if (prime_game_ready(rt_data_root())) vk_preload_start();
+    extern const char *title_root(int index);        // runtime/title.h: "extracted/<key>", from the data root
+    extern int title_index(void);
+    if (prime_game_ready(title_root(title_index()))) vk_preload_start();
     texmods_init();
 }
 

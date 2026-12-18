@@ -31,6 +31,7 @@ typedef struct {
     int delay;           // in play: the steps this player's buttons take to count
     int waiting_for;     // in play: the player the game waits for now (-1: none), and how long already
     int waited_ms;
+    bool seeking;        // "Join any public room": looking through the lobby for one
 } OnlineView;
 
 // What has to be the same in every copy: the host's, sent as the session starts
@@ -48,6 +49,8 @@ typedef struct { uint32_t buttons; int16_t st[4]; } OnlinePad;  // Switch button
 bool online_available(void);             // built with the connection library
 void online_host(void);
 void online_join(const char *code);
+void online_join_any(void);              // the lobby's public room with the most players and space left, joined as
+                                         // with its code; none within 8 s: a message (the same in every online port)
 void online_start(void);                 // the host: with at least one other player in the room
 void online_leave(void);
 void online_view(OnlineView *v);

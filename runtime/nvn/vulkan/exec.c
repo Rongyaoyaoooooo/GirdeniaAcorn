@@ -3109,7 +3109,9 @@ static int preload_count(void) {
 // The programs and pipelines of shader records from earlier runs, without the game's code: for each stage, where its
 // code is in the game's own files instead. TTYD's shader binaries are in its shader archives, romfs shaders/*.bfsha.zst
 // (kind 2: zstd, the binaries right in the data); Metroid Prime Remastered's (kinds 0 and 1) in its materials - zlib
-// streams inside the zlib-packed MTRL assets of its .pak files, and in MaterialArchive.arc. At the pre-load's start the
+// streams inside the zlib-packed MTRL assets of its .pak files, and in MaterialArchive.arc. New Super Mario Bros. U
+// Deluxe's are in its models, effects, packs and shader archives - Yaz0-packed .szs or as they are (kind 3: the whole
+// file, the binaries right in its data) - and in its main program (kind 4: ../exefs/main, the NSO's image). At the pre-load's start the
 // ones this player's record doesn't have are added to it, their code inflated from the player's files (the romfs
 // folder) and checked against the program's hash, so the pre-load builds them too: a first visit
 // anywhere the list covers draws at once, with no pop-in and no build hitch. Once per list (cache/shader_list.done
@@ -3228,6 +3230,39 @@ static uint8_t *zstd_whole(const uint8_t *src, size_t n, size_t *out_n) {
     return d;
 }
 
+// a Yaz0 file's data, whole (New Super Mario Bros. U Deluxe's .szs files: kind 3), or the file as it is if it isn't
+// one; takes raw (freed, or returned). NULL if it can't be read.
+static uint8_t *yaz0_or_raw(uint8_t *raw, size_t n, size_t *out_n) {
+    *out_n = 0;
+    if (n < 16 || memcmp(raw, "Yaz0", 4)) { *out_n = n; return raw; }
+    uint32_t size = (uint32_t)raw[4] << 24 | (uint32_t)raw[5] << 16 | (uint32_t)raw[6] << 8 | raw[7];
+    uint8_t *d = size <= (512u << 20) ? malloc(size ? size : 1) : NULL;
+    size_t s = 16, o = 0;
+    while (d && o < size) {
+        if (s >= n) break;
+        uint8_t code = raw[s++];
+        for (int bit = 7; bit >= 0 && o < size; bit--) {
+            if (code >> bit & 1) {
+                if (s >= n) { o = size + 1; break; }
+                d[o++] = raw[s++];
+                continue;
+            }
+            if (s + 2 > n) { o = size + 1; break; }
+            size_t dist = ((size_t)(raw[s] & 15) << 8 | raw[s + 1]) + 1, cnt = raw[s] >> 4;
+            s += 2;
+            if (!cnt) { if (s >= n) { o = size + 1; break; } cnt = (size_t)raw[s++] + 0x12; } else cnt += 2;
+            if (dist > o || o + cnt > size) { o = size + 1; break; }
+            for (size_t k = 0; k < cnt; k++, o++) d[o] = d[o - dist];
+        }
+    }
+    free(raw);
+    if (!d || o != size) { free(d); return NULL; }
+    *out_n = size;
+    return d;
+}
+
+uint8_t *rt_nso_image(const uint8_t *raw, size_t n, size_t *out_n);  // (runtime/loader.c)
+
 static void shader_list_seed(void) {
     if (getenv("LARECOMP_NO_SHADER_LIST") || !rec_ready) return;
     uint64_t t0 = plat_now_ns();
@@ -3251,7 +3286,7 @@ static void shader_list_seed(void) {
     ListHdr lh;
     if (!b || n < sizeof lh || (memcpy(&lh, b, sizeof lh), lh.magic != LIST_MAGIC) || lh.version != LIST_VERSION ||
         lh.key_size != sizeof(ShaderKey) || lh.prog_size != sizeof(RecProg) || lh.pipe_size != sizeof(RecPipe) ||
-        lh.cs_size != CS_REC_SIZE) {
+        (lh.ncs && lh.cs_size != CS_REC_SIZE)) {  // (no compute programs: their record's size doesn't matter)
         LOG("[shader] shipped shader list: not this build's layout - not used\n");
         free(b);
         return;
@@ -3320,12 +3355,14 @@ static void shader_list_seed(void) {
             if (raw && game_files_read(gf, files[L->file], L->kind == 1 ? L->outer_off : 0, raw, (uint64_t)fsz)) {
                 if (L->kind == 1) outer = rt_inflate(raw + 0x20, (size_t)fsz - 0x20, &outer_n), free(raw);  // (RFRM > MTRL)
                 else if (L->kind == 2) outer = zstd_whole(raw, (size_t)fsz, &outer_n), free(raw);  // (TTYD's .bfsha.zst)
+                else if (L->kind == 3) outer = yaz0_or_raw(raw, (size_t)fsz, &outer_n);  // (NSMBUD's .szs, packs)
+                else if (L->kind == 4) outer = rt_nso_image(raw, (size_t)fsz, &outer_n), free(raw);  // (its main)
                 else outer = raw, outer_n = (size_t)fsz;
                 inflated += outer_n;
             } else free(raw);
         }
         if (!outer) continue;
-        if (L->kind == 2) {  // (the shader binaries right in the archive's data: no inner stream)
+        if (L->kind >= 2) {  // (the shader binaries right in the archive's data: no inner stream)
             ListProg *p = &lp[refs[i].prog];
             uint32_t len = p->r.len[refs[i].stage];
             if (L->code_off <= outer_n && len <= outer_n - L->code_off && len > 0x80) {
@@ -5651,7 +5688,7 @@ static void cs_list_seed(const uint8_t *b, size_t n, uint32_t ncs, char **files,
         bool have = set_has(&cs_rec_set, r.ckey);
         pthread_mutex_unlock(&cs_rec_lock);
         if (have) { had++; continue; }
-        if (L.file >= nfiles || (L.kind != 0 && L.kind != 2)) { missing++; continue; }
+        if (L.file >= nfiles || L.kind == 1 || L.kind > 4) { missing++; continue; }
         if (data_file != L.file || data_kind != L.kind) {  // (TTYD's: kind 2, a .bfsha.zst whole)
             free(data);
             data = NULL, data_n = 0, data_file = L.file, data_kind = L.kind;
@@ -5659,6 +5696,8 @@ static void cs_list_seed(const uint8_t *b, size_t n, uint32_t ncs, char **files,
             uint8_t *raw = fsz > 0x20 ? malloc((size_t)fsz) : NULL;
             if (raw && game_files_read(gf, files[L.file], 0, raw, (uint64_t)fsz)) {
                 if (L.kind == 2) data = zstd_whole(raw, (size_t)fsz, &data_n), free(raw);
+                else if (L.kind == 3) data = yaz0_or_raw(raw, (size_t)fsz, &data_n);
+                else if (L.kind == 4) data = rt_nso_image(raw, (size_t)fsz, &data_n), free(raw);
                 else data = raw, data_n = (size_t)fsz;
             } else free(raw);
         }

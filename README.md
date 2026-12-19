@@ -2,12 +2,14 @@
 
 [![release](https://img.shields.io/github/v/release/gminustwo/reluxe?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/reluxe/releases/latest)
 [![downloads](https://img.shields.io/github/downloads/gminustwo/reluxe/total?label=downloads&color=brightgreen)](https://github.com/gminustwo/reluxe/releases)
+[![Discord](https://img.shields.io/discord/1576040809227227343?label=Discord&logo=discord&logoColor=white&color=5865F2)](https://discord.gg/AxmxK2dmRR)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-support-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/rengar)
 
 **Reluxe** runs *New Super Mario Bros. U Deluxe* (Nintendo Switch, 2019) natively on Windows, Linux and the Steam Deck. The game's code - 32-bit
 ARM - is statically recompiled to run on the computer's processor, and its NVN graphics run on Vulkan.
 
-Bug reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature requests on
+Chat and news: the project's Discord server, https://discord.gg/AxmxK2dmRR (also **Discord** on the start screen). Bug
+reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature requests on
 [Discussions](https://github.com/gminustwo/reluxe/discussions/categories/feature-requests).
 
 > [!NOTE]

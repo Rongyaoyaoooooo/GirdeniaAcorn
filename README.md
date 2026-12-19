@@ -47,12 +47,13 @@ reports go on [Issues](https://github.com/gminustwo/reluxe/issues), feature requ
 - Co-op for two to four players on one computer: connect a controller for each player and press any button on it, then
   choose how many are playing after picking a save file (or pause and pick Change Players). With one controller, the
   keyboard can be player 2 (Controls tab: Keyboard plays as). If a controller disconnects, the game waits for it
-- Online co-op for two to four players, each on their own computer, through a private relay with a room code: see
-  [Online co-op](#online-co-op)
+- Online co-op for two to four players, each on their own computer, through a private relay: with friends and a room
+  code, or in a public room with whoever is there. See [Online co-op](#online-co-op)
 - Button prompts that match your controller (Xbox, PlayStation, Nintendo or keyboard), drawn in the game's style, and
   every button rebindable from the Controls tab, each with the action it does in the game
 - Blue Toad and Yellow Toad on the character select: a button over one Toad's card picks the other (Y, Triangle or a
   click)
+- Every language the game has text for, Portuguese and Russian included (Controls tab: Language)
 - Cheats tab: infinite lives (99, kept) and a course timer that stands still; Atmosphere cheat files from mods
 - Emulator mods (F1 menu, Mods tab): game file (RomFS) mods made for Ryujinx / yuzu or a modded Switch, and
   texture mods (PNG or DDS) with a texture dump to make them from
@@ -120,6 +121,9 @@ as if you shared a couch. Everyone needs the same version of Reluxe and their ow
 3. Once everyone is in the list, the host presses **Start game**. Player 1 (the host) goes through the menus and picks
    how many are playing; everyone picks a character and plays with their own controller or keyboard.
 
+- **Public rooms:** **Join any public room** puts you in the public room with the most players that still has space. To
+  host one, turn on **Public room** before you create the room: anyone with Reluxe can join it then, and they see your
+  name. It's off by default: only players you give the code to can join.
 - **Saves:** the game uses the host's save, and the host keeps the progress. Everyone else plays on a copy: their own
   save isn't touched.
 - **Settings:** the host's Gameplay settings, Cheats tab switches and language count for everyone. Video settings are

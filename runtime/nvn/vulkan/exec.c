@@ -3964,7 +3964,7 @@ static VkDescriptorBufferInfo ubo_span(VkSpan s, uint64_t size) {
 // camera's matrices, the models' bones, the HUD's panes: what moves - into the game's own targets, so a picture between
 // two of the game's comes out where its own would. Nothing the game can see changes: the copies' reports, fences, uniform
 // writes, buffer copies and compute work are left out (fg_skips).
-typedef struct { uint64_t key; uint32_t cb0, ncb; int32_t prev; } FgDraw;
+typedef struct { uint64_t key, kind; uint32_t cb0, ncb; int32_t prev; } FgDraw;  // kind: the key but for the count
 typedef struct { uint8_t stage, k; uint32_t size; uint64_t off; } FgCb;
 typedef struct {
     uint8_t *lists; uint64_t nlists, caplists;  // the copies: each list's records in a row, ending in CMD_END
@@ -4052,9 +4052,9 @@ static void fg_note_draw(const CmdRec *r) {
     if (!FG_RESERVE(f, draw, ndraw, capdraw, f->ndraw + 1)) { f->whole = false; return; }
     uint64_t k = 0x9E3779B97F4A7C15ull;
     if (st.program) k = hash_words(k, &st.program->stages[0].code_hash, 8), k = hash_words(k, &st.program->stages[1].code_hash, 8);
-    uint64_t w[5] = {r->op, r->x[0], r->x[2], (uint64_t)(uintptr_t)st.rt.color[0], (uint64_t)(uintptr_t)st.rt.depth};
-    k = hash_words(k, w, sizeof w);
-    f->draw[f->ndraw] = (FgDraw){k, (uint32_t)f->ncb, 0, -1};
+    uint64_t w[4] = {r->op, r->x[0], (uint64_t)(uintptr_t)st.rt.color[0], (uint64_t)(uintptr_t)st.rt.depth};
+    const uint64_t kind = hash_words(k, w, sizeof w);
+    f->draw[f->ndraw] = (FgDraw){hash_words(kind, &r->x[2], 8), kind, (uint32_t)f->ncb, 0, -1};
     fg_draw_at = (int64_t)f->ndraw++;
 }
 
@@ -7818,8 +7818,9 @@ static void debug_draw(Prog *pr, CmdRec *r, bool indexed) {
                 (unsigned long long)st.sbuf[0][i].addr, (unsigned long long)st.sbuf[0][i].size,
                 (unsigned long long)st.sbuf[1][i].addr, (unsigned long long)st.sbuf[1][i].size,
                 (unsigned long long)(HEAP_BASE + gmem_base), (unsigned long long)gmem_size);
-    const char *dd = getenv("LARECOMP_DUMP_DRAW");  // (test) <count>: that draw's indices, vertex streams and vertex
-    if (dd && strtoull(dd, NULL, 10) == r->x[2]) {   // cbufs, as build/draw_<count>_*.bin (+ .txt: what they are)
+    const char *dd = getenv("LARECOMP_DUMP_DRAW");  // (test) <count> (or s<stride>: every draw with that vertex stride):
+    if (dd && (*dd == 's' ? st.nstream && strtoull(dd + 1, NULL, 10) == st.stream[0][0] : strtoull(dd, NULL, 10) == r->x[2])) {
+        // that draw's indices, vertex streams and vertex cbufs, as build/draw_<count>_*.bin (+ .txt: what they are)
         char path[160];
         snprintf(path, sizeof path, "build/draw_%llu.txt", (unsigned long long)r->x[2]);
         FILE *f = fopen(path, "w");
@@ -9322,6 +9323,65 @@ static int fg_key_cmp(const void *a, const void *b) {
     const uint64_t *x = a, *y = b;
     return x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : x[1] < y[1] ? -1 : x[1] > y[1];
 }
+// Two draws of one frame with the same constants, every stage's (one kind: the same program, so the same slots)
+static bool fg_same_constants(const FgFrame *f, const FgDraw *x, const FgDraw *y) {
+    if (x->ncb != y->ncb) return false;
+    for (uint32_t i = 0; i < x->ncb; i++) {
+        const FgCb *p = &f->cb[x->cb0 + i], *q = &f->cb[y->cb0 + i];
+        if (p->stage != q->stage || p->k != q->k || p->size != q->size || memcmp(f->data + p->off, f->data + q->off, p->size)) return false;
+    }
+    return true;
+}
+
+// Draws of one kind whose number of primitives changed. The ground is a draw for each of its tilesets, all with the
+// camera's matrix and each with as many tiles as are in view: as a column of them came into view, that tileset's draw
+// was another one than the frame before's, had no partner and was drawn where the new frame has it, the others part of
+// the way there - the pieces of the ground came apart by up to ten pixels at 4K, for one picture (user's Steam clip,
+// 2026-12-18: thin lines in the ground, the background through them).
+// - What's left of a kind is paired in order when both frames have as many left over.
+// - Draws of a kind with the same constants go the same way, whatever their own partners were: they share one's.
+// kc, kb: room for the sort.
+static void fg_pair_kinds(FgFrame *c, const FgFrame *b, uint64_t (*kc)[2], uint64_t (*kb)[2]) {
+    uint8_t *used = calloc(b->ndraw, 1);
+    if (!used) return;
+    for (uint64_t i = 0; i < c->ndraw; i++) if (c->draw[i].prev >= 0) used[c->draw[i].prev] = 1;
+    uint64_t nc = 0, nb = 0;
+    for (uint64_t i = 0; i < c->ndraw; i++) if (c->draw[i].prev < 0) kc[nc][0] = c->draw[i].kind, kc[nc++][1] = i;
+    for (uint64_t i = 0; i < b->ndraw; i++) if (!used[i]) kb[nb][0] = b->draw[i].kind, kb[nb++][1] = i;
+    free(used);
+    qsort(kc, nc, 16, fg_key_cmp);
+    qsort(kb, nb, 16, fg_key_cmp);
+    for (uint64_t i = 0, j = 0; i < nc;) {
+        uint64_t i1 = i, j1;
+        while (i1 < nc && kc[i1][0] == kc[i][0]) i1++;
+        while (j < nb && kb[j][0] < kc[i][0]) j++;
+        for (j1 = j; j1 < nb && kb[j1][0] == kc[i][0];) j1++;
+        if (i1 - i == j1 - j) for (uint64_t n = 0; n < i1 - i; n++) c->draw[kc[i + n][1]].prev = (int32_t)kb[j + n][1];
+        i = i1, j = j1;
+    }
+    for (uint64_t i = 0; i < c->ndraw; i++) kc[i][0] = c->draw[i].kind, kc[i][1] = i;
+    qsort(kc, c->ndraw, 16, fg_key_cmp);
+    for (uint64_t i = 0, i1; i < c->ndraw; i = i1) {
+        for (i1 = i + 1; i1 < c->ndraw && kc[i1][0] == kc[i][0];) i1++;
+        if (i1 - i < 2 || i1 - i > 256) continue;  // (256: a kind of very many draws, each compared with the others)
+        bool done[256] = {0};
+        for (uint64_t n = i; n < i1; n++) {
+            if (done[n - i]) continue;
+            uint16_t same[256];
+            int nsame = 0, best = -1;
+            int32_t prev = -1;
+            for (uint64_t m = n; m < i1; m++) {
+                const FgDraw *d = &c->draw[kc[m][1]];
+                if (done[m - i] || (m != n && !fg_same_constants(c, &c->draw[kc[n][1]], d))) continue;
+                done[m - i] = true, same[nsame++] = (uint16_t)(m - i);
+                const int known = d->prev < 0 ? 0 : b->draw[d->prev].prev < 0 ? 1 : 2;  // (frames back it's known)
+                if (known > best) best = known, prev = d->prev;
+            }
+            for (int m = 0; m < nsame; m++) c->draw[kc[i + same[m]][1]].prev = prev;
+        }
+    }
+}
+
 bool fg_frame_pair(uint32_t *paired, uint32_t *ndraw) {
     FgFrame *c = &fg_frames[fg_cur], *b = FG_BEFORE(1);
     *paired = 0, *ndraw = (uint32_t)c->ndraw;
@@ -9339,8 +9399,32 @@ bool fg_frame_pair(uint32_t *paired, uint32_t *ndraw) {
         else if (kc[i][0] > kb[j][0]) j++;
         else c->draw[kc[i][1]].prev = (int32_t)kb[j][1], i++, j++, (*paired)++;
     }
+    const bool same = *paired * 2 >= c->ndraw;  // (most of it paired: the same scene)
+    static int kinds = -1;  // (test) LARECOMP_FRAMES_KINDS=0: only draws with as many primitives as before, as it was
+    if (kinds < 0) kinds = !getenv("LARECOMP_FRAMES_KINDS") || atoi(getenv("LARECOMP_FRAMES_KINDS"));
+    if (same && kinds) fg_pair_kinds(c, b, kc, kb);
     free(kc), free(kb);
-    return *paired * 2 >= c->ndraw;  // (most of it paired: the same scene)
+    if (same && ENV("LARECOMP_FRAMES_LOG")) {  // (debug) draws of a kind with the same constants, but not the same way to go
+        uint32_t apart = 0, alone = 0;
+        char which[96] = "";
+        for (uint64_t n = 0; n < c->ndraw; n++) {
+            const FgDraw *x = &c->draw[n];
+            alone += x->prev < 0;
+            for (uint64_t m = 0; m < n; m++) {
+                const FgDraw *y = &c->draw[m];
+                if (x->kind == y->kind && x->ncb && (x->prev < 0) != (y->prev < 0) && fg_same_constants(c, x, y)) {
+                    const size_t at = strlen(which);
+                    if (at < 80) snprintf(which + at, sizeof which - at, " %u%s", (unsigned)n, x->prev < 0 ? "-" : "+");
+                    apart++;
+                    break;
+                }
+            }
+        }
+        extern uint64_t renderer_present_count(void);
+        if (apart || alone) LOG("[frames] frame %llu: %u of %u draws without a partner, %u apart from others with the same constants%s\n",
+                                (unsigned long long)renderer_present_count(), alone, (uint32_t)c->ndraw, apart, which);
+    }
+    return same;
 }
 
 // The noted frame drawn again into the game's targets, t of the way from the frame before (t: 0 - 1)

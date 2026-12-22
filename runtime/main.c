@@ -14,6 +14,8 @@
 #include "log.h"
 #include <signal.h>
 #include "settings.h"
+#include "glyphs.h"
+#include "input_bind.h"
 #include "hle.h"
 #include "kernel.h"
 #include "save_sync.h"
@@ -150,6 +152,17 @@ static void boot(const char *root) {
     if (!gamelib_load(root, why, sizeof why)) FATAL("%s\n", why);
     loader_load(exefs);
     { extern void settings_load(void); settings_load(); }
+#ifdef __ANDROID__
+    g_settings.fullscreen = true;
+    g_settings.handheld = false;
+    g_settings.aniso = 1;  // Keep the filtering requested by the game.
+    g_settings.res_mode = RES_MATCH;
+    g_settings.button_icons = ICONS_SWITCH;
+    bind_set_face_buttons(FACE_NINTENDO);
+    g_settings.upscaler = UPSCALE_BILINEAR;
+    if (g_settings.language == LANG_AUTO) setenv("LANG", "zh_CN.UTF-8", 1);
+    g_settings.aspect = ASPECT_UNLOCKED;
+#endif
     kernel_init();
     dispatch_init();
     { extern void game_hooks_init(void); game_hooks_init(); }

@@ -53,6 +53,9 @@ typedef struct {
     uint8_t fmt, chans, drop, played;    // played: mixed last frame (depop when it stops)
     uint32_t rate, wb_count, flush;
     float pitch, volume, prev_volume;
+#ifdef __ANDROID__
+    uint8_t spin_envelope;
+#endif
     int32_t mix_id;
     uint32_t splitter_id;
     uint32_t chan_ids[6];
@@ -131,7 +134,7 @@ static int16_t adpcm_next(const uint8_t *data, uint64_t size, uint32_t s, const 
     int scale = ps & 15, ci = (ps >> 4) & 7;
     uint8_t b = data[hdr + 1 + n / 2];
     int nib = (n & 1) ? (int8_t)(b << 4) >> 4 : (int8_t)b >> 4;
-    int pred = coefs[ci * 2] * cs->h0 + coefs[ci * 2 + 1] * cs->h1;
+    int64_t pred = (int64_t)coefs[ci * 2] * cs->h0 + (int64_t)coefs[ci * 2 + 1] * cs->h1;
     int v = ((nib * (2048 << scale)) + pred + 1024) >> 11;
     if (v > 32767) v = 32767;
     if (v < -32768) v = -32768;
@@ -957,6 +960,9 @@ static void render_frame(Renderer *r, float *sink) {
             voice_depop(r, v);  // (freed while it played)
             continue;
         }
+#ifdef __ANDROID__
+        const int fresh = v->is_new || !v->played;
+#endif
         int play = voice_prepare(r, v);
         if (!play || v->wb_count == 0 || v->drop) {
             voice_depop(r, v);
@@ -964,6 +970,29 @@ static void render_frame(Renderer *r, float *sink) {
         }
         v->played = 1;
         Mix *dst = find_mix(r, v->mix_id);
+        float mix_volume = v->volume;
+#ifdef __ANDROID__
+        // Deluxe's spin uses a short PCM attack followed by the same sample looping.
+        // Retain its note onsets and pitch. Round off the steep 5 ms release steps.
+        if (!v->spin_envelope && v->wb[0].addr && v->wb[0].addr == v->wb[1].addr &&
+            v->fmt == 2 && v->chans == 1 && v->rate == 44100 &&
+            v->wb[0].size == 4200 && v->wb[1].size == 4200 &&
+            v->wb[1].start == 0 && v->wb[1].end == 2100 && v->wb[1].loop &&
+            v->pitch >= 1.77f && v->pitch <= 2.84f) {
+            v->spin_envelope = 1; // The attack buffer is released before the tail finishes.
+        }
+        if (v->spin_envelope && mix_volume < v->prev_volume) {
+            mix_volume = 0.56f * v->prev_volume + 0.44f * mix_volume;
+            if (v->spin_envelope == 1) {
+                v->spin_envelope = 2;
+                static unsigned traces;
+                if (traces < 56) {
+                    ++traces;
+                    LOG("[audren] spin release %.3f: %.3f -> %.3f\n", v->pitch, v->volume, mix_volume);
+                }
+            }
+        }
+#endif
         float ratio = (float)v->rate / r->sample_rate * v->pitch;
         if (!(ratio > 0) || ratio > 8) ratio = 1;
         int nch = v->chans > 6 ? 6 : v->chans;
@@ -971,6 +1000,12 @@ static void render_frame(Renderer *r, float *sink) {
             uint32_t rid = v->chan_ids[c] % r->voices;
             ChanState *cs = &r->chst[rid];
             ChanRes *cr = &r->chres[rid];
+#ifdef __ANDROID__
+            // The first ramp must start from silence even if this channel
+            // previously routed a different voice to the same mix.
+            float old_left = cr->prev[0], old_right = cr->prev[1];
+            if (fresh || (!cs->played && !cs->consumed && !cs->offset)) memset(cr->prev, 0, sizeof cr->prev);
+#endif
             cs->nlast = 0;
             int need = (int)(cs->fraction + ratio * N);
             if (need > 4096) need = 4096;
@@ -1024,13 +1059,30 @@ static void render_frame(Renderer *r, float *sink) {
             if (solo == -2) solo = getenv("LARECOMP_AUDIO_SOLO") ? atoi(getenv("LARECOMP_AUDIO_SOLO")) : -1;
             if (solo >= 0 && (int)vi != solo) continue;
             if (dst) {
-                mix_ramp(r, cs, dst, smp, N, v->prev_volume, v->volume, cr->prev, cr->mix);
+#ifdef __ANDROID__
+                if (v->wb[0].addr && cs->played <= (uint64_t)need && v->fmt == 2 && v->rate == 44100 && v->chans == 1 && v->wb[0].size == 4200) {
+                    static unsigned attacks;
+                    if (attacks < 56) {
+                        ++attacks;
+                        unsigned sum = 0;
+                        for (uint32_t i = 0; i < N; ++i) {
+                            float x = smp[i] * (mix_volume * cr->mix[0] / N * i);
+                            uint32_t bits;
+                            memcpy(&bits, &x, sizeof bits);
+                            sum = sum * 31u + bits;
+                        }
+                        LOG("[audren] attack %.3f stale %.3f/%.3f new %.3f/%.3f left %08x\n",
+                            v->pitch, old_left, old_right, cr->mix[0], cr->mix[1], sum);
+                    }
+                }
+#endif
+                mix_ramp(r, cs, dst, smp, N, v->prev_volume, mix_volume, cr->prev, cr->mix);
             } else if (v->splitter_id < r->splitters && !no_splitters) {
                 for (uint32_t k = c; k < r->spl[v->splitter_id].n; k += v->chans) {
                     Mix *m;
                     SplitDest *d = split_dest(r, v->splitter_id, k, &m);
                     if (!d) continue;
-                    mix_ramp(r, cs, m, smp, N, v->prev_volume, v->volume, d->prev, d->vol);
+                    mix_ramp(r, cs, m, smp, N, v->prev_volume, mix_volume, d->prev, d->vol);
                     d->ramped = 1;
                 }
             }
@@ -1041,7 +1093,7 @@ static void render_frame(Renderer *r, float *sink) {
         }
         v->bq_reset[0] = v->bq_reset[1] = 0;
         v->bq_was[0] = v->bq_on[0], v->bq_was[1] = v->bq_on[1];
-        v->prev_volume = v->volume;
+        v->prev_volume = mix_volume;
     }
     for (uint32_t i = 0; i < r->split_dests; i++) {
         SplitDest *d = &r->sdst[i];
@@ -1275,6 +1327,13 @@ static void *renderer_tick(void *arg) {
     }
     int speakers = g_settings.speakers, since = 0;
     Drain drain = {0};
+#ifdef __ANDROID__
+    // AAudio on RG DDS drains four 5 ms DSP updates at a time. Keep the SDK
+    // clock steady between callbacks, but refill immediately on a low queue.
+    const uint64_t tick_ns = (uint64_t)N * 1000000000ull / r->sample_rate;
+    uint64_t dsp_next = 0, last_tick = 0;
+    unsigned bursts = 0, gaps = 0, ticks = 0;
+#endif
     uint64_t seen = 0;  // the game's updates when the last frame was signaled
     while (!r->quit) {
         // Fast-forward (runtime/hle/game.c game_ff_frame): the game's sound keeps its pace - its frames rendered that
@@ -1292,6 +1351,28 @@ static void *renderer_tick(void *arg) {
             int fb = r->out_ch * (int)sizeof(float);  // (bytes a frame)
             timed = wait_drain(r->stream, target * fb - 1, (int)r->sample_rate * fb, &r->quit, &drain, "audren");
             if (!timed) next = 0;
+#ifdef __ANDROID__
+            if (!timed) {
+                uint64_t stamp = drain_now_ns();
+                int queued = SDL_GetAudioStreamQueued(r->stream) / fb;
+                if (queued < period || dsp_next + tick_ns < stamp) dsp_next = stamp;
+                if (dsp_next > stamp) {
+                    struct timespec delay = {0, (long)(dsp_next - stamp)};
+                    while (nanosleep(&delay, &delay) && errno == EINTR) {}
+                }
+                stamp = drain_now_ns();
+                if (last_tick) {
+                    bursts += stamp - last_tick < tick_ns / 2;
+                    gaps += stamp - last_tick > tick_ns * 2;
+                }
+                last_tick = stamp;
+                dsp_next += tick_ns;
+                if (++ticks == 6000) {
+                    LOG("[audren] DSP timing: %u short, %u long intervals in %u updates\n", bursts, gaps, ticks);
+                    ticks = bursts = gaps = 0;
+                }
+            } else dsp_next = 0;
+#endif
         }
         if (timed) {
             clock_gettime(CLOCK_MONOTONIC, &now);

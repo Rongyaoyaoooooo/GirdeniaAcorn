@@ -204,7 +204,7 @@ static void overlay_key(ImGuiKey k, bool down, void *) {
 }
 
 bool menu_handle_event(const SDL_Event *e) {
-    static bool back_down, start_down, ls_down, rs_down, z_down;
+    static bool back_down, start_down, z_down;
     if (g_open.load() && bind_capture_event(e)) return true;  // Controls tab waiting for a new binding: it takes the press
     if (e->type == SDL_EVENT_KEY_DOWN) g_last_pad = false;
     if (e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) g_last_pad = true;
@@ -266,15 +266,11 @@ bool menu_handle_event(const SDL_Event *e) {
         bool down = e->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_BACK) back_down = down;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_START) start_down = down;
-        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_LEFT_STICK) ls_down = down;
-        if (e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_STICK) rs_down = down;
         if (e->gbutton.button == SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER) z_down = down;
-        // (Steam keeps the Guide button for its own overlay: both stick presses together are the chord players try; a
-        // GameCube controller has neither those nor Back: Start + Z with the GameCube layout on)
-        bool chord = (back_down && start_down) || (ls_down && rs_down) || (bind_gamecube_active() && start_down && z_down);
+        bool chord = (back_down && start_down) || (bind_gamecube_active() && start_down && z_down);
         if (down && !typing && (chord || e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE)) {
             LOG("[menu] %s by controller %s\n", g_open.load() ? "closed" : "opened",
-                e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE ? "Guide" : ls_down && rs_down ? "L3+R3" :
+                e->gbutton.button == SDL_GAMEPAD_BUTTON_GUIDE ? "Guide" :
                 back_down && start_down ? "Minus+Plus" : "Start+Z");
             set_open(!g_open.load());
             return true;
@@ -2229,7 +2225,7 @@ static void tab_controls_rows(void) {
     {
         const char *acc = bind_key_label(g_bind_key[BIND_MENU_ACCEPT]), *back = bind_key_label(g_bind_key[BIND_MENU_BACK]);
         ImGui::PushStyleColor(ImGuiCol_Text, look::dim);
-        ImGui::TextUnformatted("Open / close Reluxe's menu in the game:  F1, both sticks pressed in, Back + Start (Start + Z on a "
+        ImGui::TextUnformatted("Open / close Reluxe's menu in the game:  F1, Back + Start (Start + Z on a "
                                "GameCube controller), or the controller's Home button");
         ImGui::Text("Switch tabs:  L / R  (Q / E)        Accept:  A  (%s)        Back:  B  (%s)", acc, back);
         ImGui::Text("In the game's menus:  %s confirms, %s goes back, Q / E switch pages, Delete is -", acc, back);
@@ -2364,7 +2360,7 @@ static void tab_about(void) {
     controls_bindings_draw(ImGui::GetFontSize() / 34);
     ImGui::Spacing();
     header("Menu");
-    ImGui::TextUnformatted("Open / close this menu:  F1, both sticks pressed in, Back + Start (Start + Z on a GameCube "
+    ImGui::TextUnformatted("Open / close this menu:  F1, Back + Start (Start + Z on a GameCube "
                            "controller), or the controller's Home button");
     {   // (the keyboard's menu keys as bound: Controls, Menus: accept / back)
         const char *acc = bind_key_label(g_bind_key[BIND_MENU_ACCEPT]), *back = bind_key_label(g_bind_key[BIND_MENU_BACK]);

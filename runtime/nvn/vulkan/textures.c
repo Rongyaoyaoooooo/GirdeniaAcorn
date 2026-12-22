@@ -609,6 +609,25 @@ static NvnTexture **g_live;
 static int g_nlive, g_cap_live;
 static int g_nimages;  // TexBackends (images) alive
 int vk_live_textures(void) { return g_nlive; }
+#ifdef __ANDROID__
+NvnTexture *vk_map_capture(int slot,uint64_t id) {
+    if(slot<=0 || slot>g_nlive)return NULL;
+    NvnTexture *t=g_live[slot-1];
+    return t && t->debug_id==id && t->backend && t->format==0x25 &&
+        t->width==1920 && t->height==1080 && t->samples<=1 ? t:NULL;
+}
+// A completed blur target may be sampled through a second NVN object.
+// Resolve the slot each time so a finalized texture cannot be dereferenced.
+NvnTexture *vk_completed_blur(int slot, uint64_t id, const NvnTexture *sample) {
+    if (slot <= 0 || slot > g_nlive) return NULL;
+    NvnTexture *t = g_live[slot - 1];
+    if (t == sample || t->debug_id != id || !t->addr || t->addr != sample->addr ||
+        t->width != sample->width || t->height != sample->height || t->format != sample->format ||
+        t->target != sample->target || t->levels != sample->levels || t->samples != sample->samples ||
+        t->depth != sample->depth || !t->backend) return NULL;
+    return t;
+}
+#endif
 int vk_live_images(void) { return g_nimages; }
 
 static void live_add(NvnTexture *t) {

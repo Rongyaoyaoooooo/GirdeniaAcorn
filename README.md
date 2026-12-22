@@ -1,3 +1,25 @@
+# GirdeniaAcorn
+
+面向 RG DDS 的《新超级马力欧兄弟 U 豪华版》Android 双屏适配。基于 [gminustwo/Reluxe v0.0.3](https://github.com/gminustwo/reluxe/releases/tag/v0.0.3)，保留上游提交历史和 [MIT 许可](LICENSE)。感谢 Reluxe 及其上游贡献者。
+
+- 上屏适配掌机画幅和动态视角，下屏承载标题、选档、角色选择、大地图、关卡进度与储备道具。
+- 适配任天堂键位、触控、振动、音频和 Adreno 渲染。双摇杆同时按下不再打开 Reluxe 设置，仍可通过 Back + Start 或 F1 进入。
+- 本仓库只发布移植源码与构建工具。游戏文件、重编译生成的游戏库、提取的贴图、中文字体、额外驱动及存档均需自行准备。请勿上传含游戏资源的本地构建产物。
+
+## RG DDS 构建说明
+
+先按下方上游 Android 文档准备 SDK、NDK、JDK 和依赖，使用 GNU Make 4.3 或更新版本。为构建用的 Python 安装 Pillow 和 texture2ddecoder。执行 `tools/android/apk.sh` 前可设置以下环境变量。
+
+| 变量 | 用途 |
+| --- | --- |
+| `RGDDS_DUMP` | 本地中文版 dump 根目录，包含 romfs。用于生成下屏素材和橡栗图标 |
+| `RGDDS_FONT` | 本地中文字体文件路径 |
+| `RG_A22_LIBS` | 可选的本地 Adreno 驱动及加载库目录，文件名见 apk.sh |
+
+APK 和游戏代码库需要配套。请按上游流程从自己的游戏文件生成 `reluxegame.so` 并部署。下方发行版链接和下载徽章均指向上游 Reluxe。
+
+---
+
 # Reluxe
 
 [![release](https://img.shields.io/github/v/release/gminustwo/reluxe?filter=v%2A&sort=semver&display_name=tag&label=release&color=orange)](https://github.com/gminustwo/reluxe/releases/latest)
@@ -144,8 +166,7 @@ as if you shared a couch. Everyone needs the same version of Reluxe and their ow
 Steam: Properties -> Launch Options): it builds the shaders and goes straight into the game. Until the game files are
 set up, it opens the start screen as usual.
 
-**Reluxe's own menu** (graphics, controls, audio, cheats, quitting): **F1**, or on a controller both sticks pressed
-in, or Back + Start. Fullscreen: F11 or Alt+Enter. Screenshot: F12, or a controller's Capture / Share button; they go
+**Reluxe's own menu** (graphics, controls, audio, cheats, quitting): **F1**, or on a controller Back + Start. Fullscreen: F11 or Alt+Enter. Screenshot: F12, or a controller's Capture / Share button; they go
 in the `screenshots` folder next to the program.
 
 ## Reporting a problem

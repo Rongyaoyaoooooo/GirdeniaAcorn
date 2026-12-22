@@ -557,6 +557,25 @@ static bool mapping_uses_button(const char *m, int b) {
         if (s[strlen(key)] == ',' || !s[strlen(key)]) return true;
     return false;
 }
+// DDS reports the printed A/B/X/Y labels as Android button numbers 0..3.
+// SDL expects positions S/E/W/N. Normalize before either polling or dispatch,
+// including controllers opened for another player. Leave custom maps alone.
+static void android_dds_layout(SDL_JoystickID id) {
+    if (SDL_GetGamepadVendorForID(id) != 0x484b || SDL_GetGamepadProductForID(id) != 0x1101) return;
+    char *map = SDL_GetGamepadMappingForID(id);
+    if (!map) return;
+    const char *from[] = {",a:b0,", ",b:b1,", ",x:b2,", ",y:b3,"};
+    char *pos[4];
+    for (int i = 0; i < 4; ++i) {
+        pos[i] = strstr(map, from[i]);
+        if (!pos[i]) { SDL_free(map); return; }
+    }
+    for (int i = 0; i < 4; ++i) pos[i][4] = "1032"[i];
+    if (!SDL_SetGamepadMapping(id, map)) LOG("[input] DDS layout failed: %s\n", SDL_GetError());
+    else LOG("[input] DDS: A right, B bottom, X top, Y left\n");
+    SDL_free(map);
+}
+
 static void android_digital_triggers(SDL_Gamepad *p) {
     SDL_Joystick *j = SDL_GetGamepadJoystick(p);
     if (!j || SDL_GamepadHasAxis(p, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) || SDL_GamepadHasAxis(p, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) ||
@@ -649,6 +668,9 @@ void input_handle_event(const SDL_Event *e) {
         scanned = true;
         int n = 0;
         SDL_JoystickID *ids = SDL_GetGamepads(&n);
+#ifdef __ANDROID__
+        for (int i = 0; i < n; ++i) android_dds_layout(ids[i]);
+#endif
         if (n > 0 && !pad) pad_take(SDL_OpenGamepad(ids[0]));
         for (int i = 1; i < n; i++) pads_added(ids[i]);
         SDL_free(ids);
@@ -707,6 +729,9 @@ void input_handle_event(const SDL_Event *e) {
         }
         break;
     case SDL_EVENT_GAMEPAD_ADDED:
+#ifdef __ANDROID__
+        android_dds_layout(e->gdevice.which);
+#endif
         if (!pad) pad_take(SDL_OpenGamepad(e->gdevice.which));
         else if (SDL_GetGamepadID(pad) != e->gdevice.which) pads_added(e->gdevice.which);
         gamecube_update();
@@ -1107,6 +1132,10 @@ static void fill_state(Cpu *c) {
     static int nlog;
     if (nlog < 6 && (sampling % 600) == 1) { nlog++; LOG("[input] GetNpadState id %#x lr %llx\n", id, c->x[30]); }
     if (id != 0) return;  // docked: Handheld stays disconnected
+#ifdef __ANDROID__
+    extern void course_late_sample(void);
+    course_late_sample();
+#endif
     extern uint64_t g_watch_lo, g_watch_hi;
     if (id == 0 && !g_pad_obj) g_pad_obj = c->x[1] - 8;
     if (id == 0 && !g_watch_lo && getenv("LARECOMP_WATCH_PAD")) {
@@ -1174,6 +1203,10 @@ static void fill_state(Cpu *c) {
     {   // the game's own changes to them (runtime/hle/game.c: the mid-air spin switch, ...)
         extern uint64_t game_buttons(Cpu *c, uint64_t b);
         if (!menu) b = game_buttons(c, b);
+#ifdef __ANDROID__
+        extern bool rg_grid_active(void);
+        if(!menu && g_guest.a32 && rg_grid_active())lx=ly=0;
+#endif
     }
     *(uint64_t *)(s + 8) = b;
     {   // Skip movies (Start or A while one plays: runtime/hle/movie.c), on the buttons the game gets

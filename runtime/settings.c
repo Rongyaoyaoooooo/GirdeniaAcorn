@@ -459,7 +459,7 @@ static void put(void *ctx, const char *fmt, ...) {
 }
 
 static void write_settings(void *o) {
-    put(o, "# Reluxe settings (edited from the in-game menu: F1, or L3+R3 on a controller)\n");
+    put(o, "# Reluxe settings (edited from the in-game menu: F1, or Back+Start on a controller)\n");
     put(o, "aspect = %s\n", g_settings.aspect == ASPECT_ORIGINAL ? "original" : "unlocked");
     put(o, "hud = %s\n", g_settings.hud == HUD_MIDDLE ? "middle" : g_settings.hud == HUD_21_9 ? "21:9" : "edges");
     put(o, "pause = %s\n", g_settings.pause == PAUSE_MIDDLE ? "middle" : "fill");

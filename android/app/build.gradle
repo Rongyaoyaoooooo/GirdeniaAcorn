@@ -24,6 +24,7 @@ android {
     sourceSets.main {
         java.srcDirs += [sdlJava]
         jniLibs.srcDirs = ["${staged}/jniLibs"]
+        if (file("${staged}/res").isDirectory()) res.srcDirs = ["${staged}/res"]
         assets.srcDirs = ["${staged}/assets"]
     }
     buildTypes {

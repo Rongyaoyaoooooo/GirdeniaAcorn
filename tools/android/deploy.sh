@@ -3,10 +3,10 @@
 # game files on the Android device (or emulator) adb sees, in the app's folder on the shared storage
 # (/sdcard/Android/data/io.github.reluxe/files: the data root, runtime/platform/linux.c), as the start screen's
 # setup does on a PC:
-#   extracted/exefs, extracted/romfs   from the game folder: a folder holding exefs and romfs - by default this
+#   extracted/reluxe/exefs, extracted/reluxe/romfs   from the game folder: a folder holding exefs and romfs - by default this
 #                                      checkout's private/game, or the PC / Mac / Linux version's own extracted/
-#   extracted/reluxegame.so(.id)        the game code library: next to this script (a test kit), else
-#                                      make PLATFORM=android build/android/build/reluxegame.so
+#   extracted/reluxe/reluxegame.so(.id)        the game code library: next to this script (a test kit), else
+#                                      make PLATFORM=android build/android/build/reluxe/reluxegame.so
 # The APK: next to this script, else the newest build/android/Reluxe-*-android.apk (tools/android/apk.sh).
 # --no-game: the APK and library only (adb push skips unchanged files anyway). --launch: start the app; --log: then
 # follow the runtime's log (reluxe.log) and the app's logcat, and save both next to this script.
@@ -32,8 +32,8 @@ APK=$(first "$(ls -t "$HERE"/Reluxe-*-android.apk 2>/dev/null | head -1)" \
 [ -n "$APK" ] || { echo "no Reluxe-*-android.apk (tools/android/apk.sh)"; exit 1; }
 LIB=$(first "$HERE/reluxegame.so")
 if [ -z "$LIB" ] && [ -n "$REPO" ]; then
-    (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/reluxegame.so)
-    LIB=$REPO/build/android/build/reluxegame.so
+    (cd "$REPO" && make PLATFORM=android -j"$(getconf _NPROCESSORS_ONLN)" build/android/build/reluxe/reluxegame.so)
+    LIB=$REPO/build/android/build/reluxe/reluxegame.so
 fi
 [ -n "$LIB" ] && [ -f "$LIB.id" ] || { echo "no game code library (reluxegame.so + reluxegame.so.id)"; exit 1; }
 if [ -z "$GAME" ]; then
@@ -43,16 +43,18 @@ fi
 
 echo "installing $(basename "$APK")"
 "$ADB" install -r "$APK" >/dev/null
-"$ADB" shell mkdir -p "$ROOT/extracted"
+"$ADB" shell mkdir -p "$ROOT/extracted/reluxe"
 echo "game code library: $LIB"
-"$ADB" push "$LIB" "$LIB.id" "$ROOT/extracted/" | tail -1
+"$ADB" push "$LIB" "$LIB.id" "$ROOT/extracted/reluxe/" | tail -1
 if [ -z "$NOGAME" ]; then
     [ -n "$GAME" ] && [ -f "$GAME/exefs/main" ] && [ -d "$GAME/romfs" ] ||
         { echo "no game files (a folder holding exefs and romfs): give its path"; exit 1; }
-    echo "copying the game files from $GAME (the first time: ~7 GB, several minutes)"
-    "$ADB" push --sync "$GAME/exefs" "$ROOT/extracted/" | tail -1
-    "$ADB" push --sync "$GAME/romfs" "$ROOT/extracted/" | tail -1
+    echo "copying the game files from $GAME (the first time: ~2.7 GB, several minutes)"
+    "$ADB" push --sync "$GAME/exefs" "$ROOT/extracted/reluxe/" | tail -1
+    "$ADB" push --sync "$GAME/romfs" "$ROOT/extracted/reluxe/" | tail -1
 fi
+# ADB-created folders may otherwise only be traversable by shell on Android 16.
+"$ADB" shell "chmod 755 $ROOT/extracted && find $ROOT/extracted/reluxe -type d -exec chmod 755 {} + && find $ROOT/extracted/reluxe -type f -exec chmod 644 {} +"
 if [ -n "$LAUNCH" ]; then
     "$ADB" shell am force-stop $PKG
     "$ADB" logcat -c

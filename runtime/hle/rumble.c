@@ -224,6 +224,36 @@ static void choose_output(SDL_Gamepad *pad, SDL_Gamepad *was_pad, bool hd) {
     if (pad) LOG("[rumble] %s: %s\n", SDL_GetGamepadName(pad), g_out_names[kind]);
 }
 
+#ifdef __ANDROID__
+#include <jni.h>
+// The built-in RG DDS pad has no SDL motor. Send the game's envelope to
+// the Android vibrator only for this pad, leaving external pads alone.
+// Fold both Joy-Con bands
+// into the chassis LRA. Its HAL accepts durations but no amplitude or
+// frequency envelope. Preserve attacks and give bass a longer dwell.
+static void dds_motor(float v[2][4],float gain,uint64_t now){
+    float low=hypotf(v[0][AL],v[1][AL]),high=hypotf(v[0][AH],v[1][AH]);
+    float amount=fminf(1.0f,gain*sqrtf(hypotf(low,high)));
+    if(amount<=0.0f)return;
+    float bass=low/(low+high);
+    int ms=9+(int)(amount*(20+27*bass));
+    unsigned level=(unsigned)(amount*65535);
+    static uint64_t until;
+    if(!level || now<until)return;
+    JNIEnv *env=(JNIEnv*)SDL_GetAndroidJNIEnv();
+    if(!env)return;
+    jobject activity=SDL_GetAndroidActivity();
+    if(!activity)return;
+    jclass cls=(*env)->GetObjectClass(env,activity);
+    jmethodID pulse=(*env)->GetMethodID(env,cls,"gamePulse","(II)V");
+    if(pulse)(*env)->CallVoidMethod(env,activity,pulse,(jint)level,(jint)ms);
+    if((*env)->ExceptionCheck(env))(*env)->ExceptionClear(env);
+    (*env)->DeleteLocalRef(env,cls);
+    (*env)->DeleteLocalRef(env,activity);
+    // Allow for the motor's brake time before the next sustained pulse.
+    until=now+(uint64_t)(ms+36+(1-amount)*27)*1000000ull;
+}
+#endif
 void rumble_pump(SDL_Gamepad *pad, bool off) {
     static int verbose = -1;
     if (verbose < 0) verbose = getenv("LARECOMP_LOG_RUMBLE") ? 1 : 0;
@@ -248,6 +278,14 @@ void rumble_pump(SDL_Gamepad *pad, bool off) {
     // (none while the keyboard and mouse are what's played with: a controller lying by shook with every shot - issue
     // #31; it stops at once, and comes back with the controller's next button or a stick pushed well over)
     bool on = g_settings.rumble && !off && glyphs_last_device() != GLYPH_DEV_KEYS;
+#ifdef __ANDROID__
+    if(pad && SDL_GetGamepadName(pad) && !strcmp(SDL_GetGamepadName(pad),"retrogame_joypad")){
+        if(g_settings.rumble && !off){
+            dds_motor(v,g_settings.rumble_strength,now);
+        }
+        return;
+    }
+#endif
     float s = on ? g_settings.rumble_strength : 0;
     uint16_t l = motor(v[0], s), r = motor(v[1], s);
     wiimote_rumble(on && (l > 16000 || r > 16000));  // (the remote's motor is on / off)

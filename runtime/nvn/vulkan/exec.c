@@ -1,5 +1,6 @@
 // Executes recorded NVN command lists with Vulkan (a port of LAS Recomp's Metal renderer, since extended).
 #include <SDL3/SDL_cpuinfo.h>
+#include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_timer.h>
 #include <float.h>
 #include <math.h>
@@ -961,7 +962,7 @@ VkSpan vk_transient_copy(const void *data, uint64_t size, uint64_t align) {
 
 // Per-draw constants that usually repeat the previous draw's (scale table, driver constants): reuse that copy
 // while it's identical, within one submission. slot: one per kind of data.
-enum { DEDUPE_RSCALE_V, DEDUPE_RSCALE_F, DEDUPE_DRV_V, DEDUPE_DRV_F, DEDUPE_DRV_C, DEDUPE_SLOTS };
+enum { DEDUPE_RSCALE_V, DEDUPE_RSCALE_F, DEDUPE_DRV_V, DEDUPE_DRV_F, DEDUPE_DRV_C, DEDUPE_GBASE, DEDUPE_SLOTS };
 static VkSpan copy_dedupe(int slot, const void *data, uint64_t size, uint64_t align) {
     static struct { uint64_t seq, size; uint8_t data[0x800]; VkSpan span; } last[DEDUPE_SLOTS];
     uint64_t seq = vk_pending_seq();
@@ -1302,9 +1303,20 @@ static uint32_t tex_wh[2][64][2];
 static VkFormat pass_color[8], pass_depth, pass_stencil;
 static uint32_t pass_ncolor, pass_samples = 1, pass_w, pass_h, pass_layers = 1;
 static int debug_pass_no;
-static char debug_dir[96] = "build";  // where the debug frame's passes go: F9 gives each capture its own folder
+#ifdef __ANDROID__
+static int blur_slot;
+static uint64_t blur_id, blur_frame;
+#endif
+static char debug_dir[192] = "build";  // where the debug frame's passes go: F9 gives each capture its own folder
 void vk_debug_capture_dir(const char *dir) {
+#ifdef __ANDROID__
+    // SDL treats relative paths as read-only APK assets on Android.
+    char *cwd = SDL_GetCurrentDirectory();
+    snprintf(debug_dir, sizeof debug_dir, "%s%s", cwd ? cwd : "", dir);
+    SDL_free(cwd);
+#else
     snprintf(debug_dir, sizeof debug_dir, "%s", dir);
+#endif
     mkdir("build", 0755);  // (a release copy has no build/ folder until something makes one: F9 saved nothing there)
     mkdir(debug_dir, 0755);
     debug_pass_no = 0;
@@ -1360,6 +1372,14 @@ static void vk_end_pass_at(int line) {
     if (prof && line < 4096) prof_end_line[line]++;
     oq_end_segment();  // (a query can't outlive its pass: the next pass begins another segment)
     vkCmdEndRendering(vk_cmd());
+#ifdef __ANDROID__
+    blur_slot = 0;
+    if (pass_color0 && pass_color0->width == 960 && pass_color0->height == 540 && pass_color0->format == 0x25) {
+        blur_slot = pass_color0->live_slot;
+        blur_id = pass_color0->debug_id;
+        blur_frame = renderer_present_count();
+    }
+#endif
     in_pass = false;
     if (g_debug_frame && pass_color0 && pass_color0->backend) {
         char path[256];
@@ -3577,6 +3597,7 @@ void vk_preload_exit(void) {  // (exit: the game closed during the pre-load - no
 static NvnTexture *feedback_tex[4];
 static VkImageView feedback_view[4];
 static int nfeedback;
+#define WORLD_FS 0xcaafe931159e3f1cull
 static uint64_t g_cur_fs_hash, g_cur_fs_addr;  // (the fragment shader of the current draw: hash of its code, code address)
 static NvnTexture *snap_tex[8];
 static bool snap_ok[8];
@@ -4163,7 +4184,7 @@ static VkDescriptorBufferInfo cbuf_info(int stage, ShaderInfo *si, int k, uint32
     int idx = k - 3;  // cbuf_base
     Range r = (idx >= 0 && idx < 18) ? st.ubuf[stage][idx] : (Range){0, 0};
     uint64_t size = si->cbuf_size[k] ? si->cbuf_size[k] : 256;
-    if (!r.addr) return ubo_span(vk_transient_copy(zeros, size, 256), size);
+    if (!r.addr) return ubo_span(guest_copy((uint64_t)(uintptr_t)zeros, size), size);
     if ((si->cbuf_dynamic & (1u << k)) && r.size) size = r.size > 0x10000 ? 0x10000 : r.size;
     if (size > r.size && r.size) size = r.size;
     if (size < 16) size = 16;
@@ -4614,7 +4635,7 @@ static uint64_t gmem_reach(void) {
 }
 
 static bool gmem_touched;  // (a mirror) work recorded since the last gmem_mirror_sync reads or writes it
-static VkDescriptorBufferInfo gmem_info(void) {
+static VkDescriptorBufferInfo gmem_info(bool descriptor, bool readonly) {
     static int off = -1;
     if (off < 0) off = getenv("LARECOMP_VK_NO_GMEM") != NULL ||
                        (!g_vk.host_import && !g_vk.dmabuf_import && (gmem_mirror_mode() < 0 || !pt_init()));
@@ -4668,8 +4689,12 @@ static VkDescriptorBufferInfo gmem_info(void) {
         gmem_pieces_sync();  // (new pools since: their pieces bound)
         return (VkDescriptorBufferInfo){gmem_buf, 0, gmem_reach()};
     }
+    if (!descriptor) return (VkDescriptorBufferInfo){0};
     static uint32_t zero[1024];
-    VkSpan s = vk_transient_copy(zero, sizeof zero, 256);
+    // A read-only fallback can share its all-zero data for this submission.
+    // A shader with stores still gets an isolated scratch buffer.
+    VkSpan s = readonly ? guest_copy((uint64_t)(uintptr_t)zero, sizeof zero)
+                        : vk_transient_copy(zero, sizeof zero, 256);
     return (VkDescriptorBufferInfo){s.buf, s.off, sizeof zero};
 }
 
@@ -4753,7 +4778,7 @@ static void gfast_prepare(VkCommandBuffer cb) {
     bool on = gfast_on();
     memset(gmap_tab, 0, sizeof gmap_tab);
     gfast_n = 0;
-    gmem_info();  // (the heap import, made on first use)
+    gmem_info(false, false);  // (the heap import, made on first use)
     gfast_info();
     if (!on || !gmem_buf) return;
     struct { uint64_t lo, hi; } r[16];
@@ -5266,7 +5291,7 @@ static bool guest_direct(uint64_t addr, uint64_t size, VkBuffer *buf, VkDeviceSi
     if (copy || addr < HEAP_BASE) return false;
     bool in = addr >= HEAP_BASE + gmem_base && addr + size <= HEAP_BASE + gmem_base + gmem_size;
     if (!in) {  // (the window made / grown: a new pool's data)
-        gmem_info();
+        gmem_info(false, false);
         in = addr >= HEAP_BASE + gmem_base && addr + size <= HEAP_BASE + gmem_base + gmem_size;
     }
     if (!gmem_buf || !in) return false;
@@ -5321,6 +5346,59 @@ static void texture_info_elem(int stage, const ShaderTexture *st_, uint32_t elem
     wh[0] = wh[1] = 0;
     if (h && st.tpool && tic < (uint32_t)st.tpool->count) {
         NvnTexEntry *e = &((NvnTexEntry *)st.tpool->entries)[tic];
+#ifdef __ANDROID__
+        // The title and its glow share a unique texture size in the Deluxe layouts.
+        if(e->tex && e->tex->width==1040 && e->tex->height==560){
+            extern void rg_title_draw(int);
+            rg_title_draw(1);
+        }else if(e->tex && e->tex->width==205 && e->tex->height==124){
+            // SaveDataSelectDL campaign switch illustration.
+            extern void rg_title_draw(int);
+            rg_title_draw(2);
+        }
+        NvnTexEntry redirected;
+        // Cold map entry: the item-list blur reads an RGB10A2 capture
+        // before the first course has initialized it. Remember the actual
+        // map copy, by live slot and generation, for this downsample only.
+        static int map_slot;
+        static uint64_t map_id,map_frame;
+        extern NvnTexture *vk_map_capture(int,uint64_t);
+        extern const char *game_level_name(void);
+        if (e->tex && st.rt.ncolor && st.rt.color[0] &&
+            g_cur_fs_hash==0x8eba7f986357f323ull && e->tex->width==1920 &&
+            st.rt.color[0]->width==1920 && e->tex->addr==0x53cfc00 &&
+            !strcmp(game_level_name(),"the world map")) {
+            map_slot=e->tex->live_slot;
+            map_id=e->tex->debug_id;
+            map_frame=renderer_present_count();
+        }
+        if (e->tex && g_cur_fs_hash==0x273bd09e9aef2bc2ull &&
+            e->tex->format==0x3d && e->tex->width==1920 && e->tex->height==1080 &&
+            st.rt.ncolor && st.rt.color[0] && st.rt.color[0]->width==960 &&
+            renderer_present_count()-map_frame<=10 && !strcmp(game_level_name(),"the world map")) {
+            NvnTexture *capture=vk_map_capture(map_slot,map_id);
+            LOG("[rg] capture slot=%d age=%llu id=%llu valid=%d\n",map_slot,(unsigned long long)(renderer_present_count()-map_frame),(unsigned long long)map_id,capture!=NULL);
+            if(capture && capture->addr!=st.rt.color[0]->addr){
+                LOG("[rg] item-list blur from map capture\n");
+                redirected=*e;
+                redirected.tex=capture;
+                redirected.has_view=false;
+                e=&redirected;
+            }
+        }
+        if (blur_slot && e->tex && e->tex->width == 960 && g_cur_fs_hash == 0xe285d977b5699f3bull &&
+            blur_frame == renderer_present_count()) {
+            extern NvnTexture *vk_completed_blur(int, uint64_t, const NvnTexture *);
+            NvnTexture *src = vk_completed_blur(blur_slot, blur_id, e->tex);
+            if (src && st.rt.ncolor && st.rt.color[0] && src->addr != st.rt.color[0]->addr) {
+                static bool logged;
+                if (!logged) LOG("[rg] menu blur shared render target\n"), logged = true;
+                redirected = *e;
+                redirected.tex = src;
+                e = &redirected;
+            }
+        }
+#endif
         if (e->tex) {
             // Per-frame memo: ~2400 lookups per overworld frame recomputed the view (format / range math, cache
             // probe). The first lookup of a frame still runs vk_view (upload check); a view that may have been
@@ -5406,6 +5484,7 @@ static float g_mirror_w;  // mirror mode's composite: its render target width (r
 static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t set, int stage, ShaderInfo *si, const float *rscale_row0,
                                  uint32_t gx, uint32_t gy, uint32_t gz, const VkDescriptorImageInfo *pre_ii) {
     VkDescriptorSet ds = vk_alloc_set(layout);
+    Range snap = {0};
     VkWriteDescriptorSet w[MAX_BIND];
     VkDescriptorBufferInfo bi[MAX_BIND];
     VkDescriptorImageInfo ii[MAX_BIND];
@@ -5459,7 +5538,26 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
             bi[n] = cbuf_info(stage, si, (int)b->binding, gx, gy, gz);
             w[n].pBufferInfo = &bi[n];
         } else if (b->type == VK_DESCRIPTOR_TYPE_STORAGE_BUFFER) {
-            bi[n] = b->binding == GFAST_BUFFER_INDEX ? gfast_info() : b->binding == XFB_BUFFER_INDEX ? xfb_cnt_info() : gmem_info();
+#ifdef __ANDROID__
+            // No external host import on some Android drivers. Snapshot the read-only
+            // storage range backing instanced draws and describe that same range to LDG.
+            if (!gmem_buf && stage >= 0 && stage < 2 && si && si->uses_gmem && !si->uses_gmem_store &&
+                b->binding != GFAST_BUFFER_INDEX && b->binding != XFB_BUFFER_INDEX && gmem_windowed()) {
+                for (int j = 0; j < 16; ++j) {
+                    Range a = st.sbuf[stage][j];
+                    if (!a.addr || !a.size) continue;
+
+                    if (a.addr < HEAP_BASE || a.size > 1048576 || a.size > kernel_heap_size() || a.addr - HEAP_BASE > kernel_heap_size() - a.size) continue;
+                    if (!snap.size) snap = a;
+                    else if (snap.addr != a.addr || snap.size != a.size) { snap.size = 0; break; }
+                }
+            }
+            if (snap.size && b->binding != GFAST_BUFFER_INDEX && b->binding != XFB_BUFFER_INDEX) {
+                VkSpan span = guest_copy(snap.addr, snap.size);
+                bi[n] = (VkDescriptorBufferInfo){span.buf, span.off, snap.size};
+            } else
+#endif
+            bi[n] = b->binding == GFAST_BUFFER_INDEX ? gfast_info() : b->binding == XFB_BUFFER_INDEX ? xfb_cnt_info() : gmem_info(true, si && !si->uses_gmem_store);
             w[n].pBufferInfo = &bi[n];
         } else {
             continue;  // rscale: written below, once the textures (and their scales) are known
@@ -5478,7 +5576,8 @@ static VkDescriptorSet stage_set(Prog *p, VkDescriptorSetLayout layout, uint32_t
         } else if (b->binding == GBASE_BUFFER_INDEX) {  // the heap window binding 17 holds (gmem_info, above): where, how big
             uint64_t gsz = gmem_buf ? gmem_reach() : 0;  // (64-bit: offset .x/.z, size .y/.w - translate.c)
             uint32_t gb[4] = {(uint32_t)gmem_base, (uint32_t)gsz, (uint32_t)(gmem_base >> 32), (uint32_t)(gsz >> 32)};
-            bi[n] = ubo_span(vk_transient_copy(gb, sizeof gb, 256), sizeof gb);
+            if (snap.size) { uint64_t off = snap.addr - HEAP_BASE; gb[0] = (uint32_t)off; gb[1] = (uint32_t)snap.size; gb[2] = (uint32_t)(off >> 32); gb[3] = 0; }
+            bi[n] = ubo_span(copy_dedupe(DEDUPE_GBASE, gb, sizeof gb, 256), sizeof gb);
         } else if (b->binding == XFB_MAP_INDEX) {  // (transform feedback) the capture's layout: xfb_layout
             bi[n] = ubo_span(vk_transient_copy(xfb_cur, sizeof xfb_cur, 256), sizeof xfb_cur);
         } else {
@@ -7425,6 +7524,22 @@ static void draw_(CmdRec *r, bool indexed) {
         vp_ox = (pw - st.rt.color[0]->width * vp_sx) * 0.5f;
     }
     vp_ox += menu_dx;  // (a menu's piece at the 16:9 screen's side: out to the window's)
+#ifdef __ANDROID__
+    // The world's native composite already contains every terrain layer.
+    // Its first frame may precede the first present of the destination.
+    if (g_cur_fs_hash == WORLD_FS && r->x[2] == 3 && st.rt.ncolor && st.rt.color[0]) {
+        extern float course_zoom(void);
+        float zoom = course_zoom();
+        if (zoom > 1) {
+            int pw, ph;
+            pass_size(&pw, &ph);
+            vp_ox -= (zoom - 1) * pw * 0.38f;
+            vp_oy -= (zoom - 1) * ph * (renderer_origin_lower_left() ? 0.28f : 0.72f);
+            vp_sx *= zoom;
+            vp_sy *= zoom;
+        }
+    }
+#endif
     if (boxed) {  // (ui_boxed, after begin_pass)
         int pw, ph;
         pass_size(&pw, &ph);
@@ -7457,6 +7572,20 @@ static void draw_(CmdRec *r, bool indexed) {
                 top = hi > 1.001f && ((strip && lo > 0.8f && lo < 1) || side);
                 bottom = lo < -1.001f && ((strip && hi < -0.8f && hi > -1) || side);
             }
+#ifdef __ANDROID__
+            // The iris is one picture plus four oversized panels around it.
+            // They already overscan the display. Keep their common origin and
+            // scale, or edge anchoring separates a panel from the moving iris.
+            if (g_pane_ok && g_cur_fs_hash == 0xe3c37d30f78f0060ull &&
+                g_pane_hi[0] - g_pane_lo[0] >= 2.49f && hi - lo >= 4.43f)
+            {
+                top = bottom = false;
+                if (fabsf(hi-lo-4.44444f)<0.001f) {
+                    extern void rg_iris(float);
+                    rg_iris(g_pane_hi[0]-g_pane_lo[0]-2.5f);
+                }
+            }
+#endif
             float vy = st.viewport[0][1] * vp_sy + vp_oy, vh = st.viewport[0][3] * vp_sy, ny = vy, nh = vh;
             if (top && bottom) ny = 0, nh = (float)ph;
             else if (top && hi - lo >= 1) {
@@ -7586,8 +7715,21 @@ static void draw_(CmdRec *r, bool indexed) {
             if (iaddr % isz == 0 && guest_direct(iaddr, (uint64_t)count * isz, &ib.buf, &ib.off)) {
                 scan_src = src; scan_isz = isz; scan_restart = restart;  // max_index only if a stream gets copied
             } else {
+#ifdef __ANDROID__
+                // Reuse the same index range until submission or guest_copy_flush.
+                ib = guest_copy(iaddr, (uint64_t)count * isz + 4);
+#else
                 ib = vk_transient_copy(src, (uint64_t)count * isz + 4, 4);
-                if (isz == 2) { const uint16_t *s = src; for (uint32_t i = 0; i < count; i++) if (s[i] > max_index && s[i] != (uint16_t)restart) max_index = s[i]; }
+#endif
+                if (isz == 2) {
+                    const uint16_t *s = src;
+                    uint16_t peak = 0;
+                    for (uint32_t i = 0; i < count; i++) {
+                        uint16_t x = s[i] == (uint16_t)restart ? 0 : s[i];
+                        peak = x > peak ? x : peak;
+                    }
+                    max_index = peak;
+                }
                 else { const uint32_t *s = src; for (uint32_t i = 0; i < count; i++) if (s[i] > max_index && s[i] != restart) max_index = s[i]; }
             }
         } else if (native) {  // 8-bit indices: widen to 16
@@ -8868,7 +9010,19 @@ void vk_present_draw(VkCommandBuffer cb, TexBackend *b, float vx, float vy, floa
     }
     VkPipeline p = present_pipeline(g_vk.sc_format);
     VkDescriptorSet ds = vk_alloc_set(present_set_layout);
-    VkDescriptorImageInfo ii = {vk_default_sampler(true), src, VK_IMAGE_LAYOUT_GENERAL};
+    bool linear = true;
+#ifdef __ANDROID__
+    if (vw == b->width && vh == b->height && pv[6] == 1 && pv[7] == 1 &&
+        g_settings.upscaler == UPSCALE_BILINEAR) {
+        linear = false;
+        static bool logged;
+        if (!logged) {
+            LOG("[rg] 1:1 present %ux%u viewport %.0f %.0f %.0fx%.0f\n", b->width, b->height, vx, vy, vw, vh);
+            logged = true;
+        }
+    }
+#endif
+    VkDescriptorImageInfo ii = {vk_default_sampler(linear), src, VK_IMAGE_LAYOUT_GENERAL};
     VkWriteDescriptorSet w = {.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = ds, .dstBinding = 0, .descriptorCount = 1,
                               .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii};
     vkUpdateDescriptorSets(g_vk.dev, 1, &w, 0, NULL);
@@ -9464,7 +9618,7 @@ void vk_render_unlock(void) { pthread_mutex_unlock(&g_render_mutex); }
 // HUD over it, and copies the canvas into the window texture. With frames going out as HDR, the canvas is copied right
 // after that composite: the presented picture's world (TexBackend.world, with mipmaps), where the present lifts what's
 // bright and stands out past paper white (shaders.c present_hdr.frag) and leaves the HUD at its own white.
-#define WORLD_FS 0xcaafe931159e3f1cull
+
 typedef struct { VkImage image; VmaAllocation mem; TexBackend back; } WorldImg;
 static WorldImg g_world_work;  // this frame's copy (no mipmaps)
 static bool g_world_done;      // made this frame

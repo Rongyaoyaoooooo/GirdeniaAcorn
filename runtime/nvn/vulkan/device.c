@@ -25,6 +25,29 @@
 #endif
 
 VkG g_vk;
+#ifdef __ANDROID__
+#include <dlfcn.h>
+#include <vulkan/vulkan_android.h>
+#include "../../../build/android/rg_vk.inc"
+static void rg_android_loader(void) {
+    Dl_info info;
+    char dir[1024], file[1100];
+    void *lib = NULL;
+    if (dladdr((void *)rg_android_loader, &info) && SDL_strlcpy(dir, info.dli_fname, sizeof dir) < sizeof dir && strrchr(dir,'/')) {
+        strrchr(dir,'/')[1] = 0;
+        snprintf(file,sizeof file,"%slibadrenotools.so",dir);
+        void *tools = dlopen(file,RTLD_NOW|RTLD_LOCAL);
+        typedef void *(*Open)(int,int,const char *,const char *,const char *,const char *,const char *,void **);
+        Open open_driver = tools ? (Open)dlsym(tools,"adrenotools_open_libvulkan") : NULL;
+        if (open_driver) lib=open_driver(RTLD_NOW|RTLD_LOCAL,1,NULL,dir,dir,"libvulkan_freedreno.so",NULL,NULL);
+        if (lib && rg_bind(lib)) { LOG("[rg] using bundled A22 Vulkan loader\n"); return; }
+    }
+    LOG("[rg] using system Vulkan loader\n");
+    lib=dlopen("libvulkan.so",RTLD_NOW|RTLD_LOCAL);
+    if (!lib || !rg_bind(lib)) FATAL("Cannot resolve Android Vulkan functions\n");
+}
+#endif
+
 static SDL_Window *window;
 static atomic_bool ui_ready;
 static VkDebugUtilsMessengerEXT messenger;
@@ -509,6 +532,20 @@ static void create_device(void) {
         f12.vulkanMemoryModelDeviceScope = have12.vulkanMemoryModelDeviceScope;
         f12.shaderSubgroupExtendedTypes = have12.shaderSubgroupExtendedTypes;
     }
+#ifdef __ANDROID__
+    // Mobile drivers can expose Vulkan 1.3 without every optional storage/ALU feature.
+    if (v13) {
+        f11.storageBuffer16BitAccess = have11.storageBuffer16BitAccess;
+        f12.shaderInt8 = have12.shaderInt8;
+        f12.uniformAndStorageBuffer8BitAccess = have12.uniformAndStorageBuffer8BitAccess;
+        f12.storageBuffer8BitAccess = have12.storageBuffer8BitAccess;
+        f12.scalarBlockLayout = have12.scalarBlockLayout;
+        g_vk.mirror_clamp = f12.samplerMirrorClampToEdge = have12.samplerMirrorClampToEdge;
+        LOG("[vk] mobile int8=%u storage8=%u uniform8=%u storage16=%u scalar=%u mirror=%u\n",
+            f12.shaderInt8, f12.storageBuffer8BitAccess, f12.uniformAndStorageBuffer8BitAccess,
+            f11.storageBuffer16BitAccess, f12.scalarBlockLayout, f12.samplerMirrorClampToEdge);
+    }
+#endif
     void *base = &f11;  // (what the fault features, or the features themselves, lead to)
     // Vulkan 1.1 / 1.2 devices: what they offer of the above (no shader needs the 8-bit types or the scalar layout:
     // the ones offered are asked for, as on a 1.3 device), and the extensions' features in place of 1.3's
@@ -753,6 +790,14 @@ static void create_swapchain(void) {
     int w, h;
     SDL_GetWindowSizeInPixels(window, &w, &h);
     VkExtent2D ext = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : (VkExtent2D){(uint32_t)w, (uint32_t)h};
+    VkSurfaceTransformFlagBitsKHR transform = caps.currentTransform;
+#ifdef __ANDROID__
+    // SDL already renders in landscape. Let SurfaceFlinger rotate to the physical panel.
+    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
+        transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
+    LOG("[rg] surface %ux%u current=%x supported=%x present=%x\n",
+        ext.width,ext.height,caps.currentTransform,caps.supportedTransforms,transform);
+#endif
     if (!ext.width || !ext.height) return;  // minimised
     uint32_t nf = 0;
     vkGetPhysicalDeviceSurfaceFormatsKHR(g_vk.phys, g_vk.surface, &nf, NULL);
@@ -791,7 +836,7 @@ static void create_swapchain(void) {
         .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = g_vk.surface, .minImageCount = count,
         .imageFormat = sf.format, .imageColorSpace = sf.colorSpace, .imageExtent = ext, .imageArrayLayers = 1,
         .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = caps.currentTransform,
+        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = transform,
         .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = present_mode(), .clipped = VK_TRUE,
         .oldSwapchain = old};
     VK_CHECK(vkCreateSwapchainKHR(g_vk.dev, &ci, NULL, &g_vk.swapchain));
@@ -1004,7 +1049,13 @@ void vk_frame_end(const char *shot_path) {
     VkResult r = vkQueuePresentKHR(g_vk.queue, &pi);
     vk_queue_unlock();
     g_blocked_ns += SDL_GetTicksNS() - t_present;
+#ifdef __ANDROID__
+    // Android reports SUBOPTIMAL on every present when SurfaceFlinger rotates for us.
+    if (r == VK_ERROR_OUT_OF_DATE_KHR) recreate_swapchain();
+    else if (r != VK_SUBOPTIMAL_KHR) VK_CHECK(r);
+#else
     if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) recreate_swapchain();
+#endif
     cur_frame.ok = false;
     if (shot_path && hdr) {
         vk_wait_seq(seq);
@@ -1455,6 +1506,10 @@ void ui_window_init(void) {
         SDL_SetWindowFullscreen(window, true);
         if (gamescope && !g_settings.fullscreen) LOG("[display] under gamescope (Steam's Game Mode): fullscreen\n");
     }
+#ifdef __ANDROID__
+    rg_android_loader();
+    SDL_SetWindowFullscreen(window, true);
+#endif
     create_instance();
 #ifdef VKGL
     if (g_vk.gl) {
@@ -1462,7 +1517,15 @@ void ui_window_init(void) {
             FATAL("OpenGL 4.5 isn't available on this computer, and Vulkan wasn't either: update the graphics driver\n");
     } else
 #endif
+#ifdef __ANDROID__
+    PFN_vkCreateAndroidSurfaceKHR make_surface = (PFN_vkCreateAndroidSurfaceKHR)vkGetInstanceProcAddr(g_vk.inst, "vkCreateAndroidSurfaceKHR");
+    VkAndroidSurfaceCreateInfoKHR surface_info = {.sType=VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR,
+        .window=SDL_GetPointerProperty(SDL_GetWindowProperties(window),SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,NULL)};
+    if (!make_surface || !surface_info.window) FATAL("Android Vulkan surface unavailable\n");
+    VK_CHECK(make_surface(g_vk.inst,&surface_info,NULL,&g_vk.surface));
+#else
     if (!SDL_Vulkan_CreateSurface(window, g_vk.inst, NULL, &g_vk.surface)) FATAL("SDL_Vulkan_CreateSurface: %s\n", SDL_GetError());
+#endif
     pick_device();
     create_device();
     create_swapchain();
@@ -1536,7 +1599,24 @@ void vk_log_window_event(const SDL_Event *e, bool start_screen) {
     else LOG("[window] %s (frame %llu)\n", what, (unsigned long long)vk_frame_counter());
 }
 
+#ifdef __ANDROID__
+#include <android/choreographer.h>
+#include <android/looper.h>
+_Atomic int64_t rg_display_ns;
+static void rg_display_tick(int64_t time_ns, void *arg) {
+    atomic_store(&rg_display_ns, time_ns);
+    AChoreographer_postFrameCallback64(arg, rg_display_tick, arg);
+}
+#endif
 int ui_run(void) {
+#ifdef __ANDROID__
+    pthread_setname_np(pthread_self(), "ReluxeUI");
+    static _Thread_local AChoreographer *clock;
+    if (!clock && ALooper_prepare(ALOOPER_PREPARE_ALLOW_NON_CALLBACKS)) {
+        clock = AChoreographer_getInstance();
+        if (clock) AChoreographer_postFrameCallback64(clock, rg_display_tick, clock);
+    }
+#endif
     ui_window_init();
     atomic_store(&ui_ready, true);
     for (;;) {
@@ -1550,7 +1630,12 @@ int ui_run(void) {
         // when the window gains or loses focus)
         static int nslow;
         uint64_t t0 = SDL_GetTicksNS();
+#ifdef __ANDROID__
+        // Bound input wakeups even with a continuous stream of Android sensor events.
+        bool got = SDL_PollEvent(&e);
+#else
         bool got = SDL_WaitEventTimeout(&e, 16);
+#endif
         uint64_t t1 = SDL_GetTicksNS();
         if (t1 - t0 > 100000000ull && nslow++ < 40)
             LOG("[slow] event loop: SDL took %llu ms to give the next event\n", (unsigned long long)((t1 - t0) / 1000000));
@@ -1575,6 +1660,10 @@ int ui_run(void) {
         extern void input_mouse_frame(SDL_Window *w);
         input_mouse_frame(window);  // (runtime/hle/input.c: mouse aim captures the mouse while playing)
         uint64_t t4 = SDL_GetTicksNS();
+#ifdef __ANDROID__
+        if (clock) ALooper_pollOnce(0, NULL, NULL, NULL);
+        if (t4 - t0 < 1000000) SDL_DelayNS(1000000 - (t4 - t0));
+#endif
         if ((t2 - t1 > 100000000ull || t3 - t2 > 100000000ull || t4 - t3 > 100000000ull) && nslow++ < 40)
             LOG("[slow] event loop: %d events %llu ms, rumble %llu ms, window and mouse %llu ms\n", nev,
                 (unsigned long long)((t2 - t1) / 1000000), (unsigned long long)((t3 - t2) / 1000000),

@@ -1,4 +1,4 @@
-// In-game overlay menu (Dear ImGui). Open with F1 (Esc without a controller), or on a controller L3+R3, Minus+Plus
+// In-game overlay menu (Dear ImGui). Open with F1 (Esc without a controller), or on a controller Minus+Plus
 // (Back+Start) or Home / Guide.
 #pragma once
 #include <stdbool.h>

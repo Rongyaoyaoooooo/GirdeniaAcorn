@@ -38,3 +38,6 @@ android/.kotlin/
 *.iml
 tools/android/*.log
 tools/android/logcat.txt
+
+# Private local resource override
+/android/app/src/main/res/drawable-nodpi/acorn.png

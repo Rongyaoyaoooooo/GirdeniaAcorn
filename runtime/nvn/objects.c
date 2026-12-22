@@ -1053,12 +1053,21 @@ NVN(nvnQueuePresentTexture) {
     static int force = -1;  // (test) LARECOMP_PRESENT_INTERVAL=<n>: the pacing as if the game had asked for n
     if (force < 0) force = getenv("LARECOMP_PRESENT_INTERVAL") ? atoi(getenv("LARECOMP_PRESENT_INTERVAL")) : 0;
     extern void vk_render_lock(void), vk_render_unlock(void);  // (the wait: the presenter may show pictures meanwhile)
+    int pace = force ? force : w->interval;
+#ifndef __ANDROID__
     vk_render_unlock();
-    game_pace_present(force ? force : w->interval);
+    game_pace_present(pace);
     vk_render_lock();
+#endif
     extern void backend_present_crop(const int crop[4]);  // (vulkan/device.c: the part of the texture the game shows)
     backend_present_crop(w->crop);
     if (i >= 0 && i < w->num) backend_present(HOST(NvnTexture, w->textures[i]));
+#ifdef __ANDROID__
+    // Submit this frame immediately. Wait outside the renderer before the next update.
+    vk_render_unlock();
+    game_pace_present(pace);
+    vk_render_lock();
+#endif
 }
 
 // ================================================================== small state objects

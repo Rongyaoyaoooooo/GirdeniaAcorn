@@ -27,7 +27,7 @@ GUEST_WINDOW = 0x7000000000
 #            window taller than 16:9 (runtime/hle/game.c rt_projection_device32); the scene switch (main 0x9f6028: a
 #            life lost goes straight back into the course - rt_scene_switch32)
 HOOKS = {
-    'aee6dccc06d9c05b': {0xb0c034: 'rt_projection_device32', 0x9f6028: 'rt_scene_switch32', 0xb0c42c: 'rt_persp_set32'},
+    'aee6dccc06d9c05b': {0xb0c034: 'rt_projection_device32', 0x9f6028: 'rt_scene_switch32', 0x9ee160: 'rt_title_menu32', 0x9ee8a8: 'rt_title_menu32', 0xb0c42c: 'rt_persp_set32'},
 }
 # Runtime functions called at an instruction inside a function (before it runs; every way there - fall-through and
 # branches alike - goes through the call), per module by its build id. NSMBUD v1.0.0's main:
@@ -36,7 +36,7 @@ HOOKS = {
 #   0xa58ef0 nn::ui2d's Pane::Calculate (main 0xa58d50, the pane r8) after the pane's global matrix is made, before its
 #            children's: the HUD's groups at the screen's sides marked for the renderer (game.c rt_ui2d_pane_calc32)
 SITES = {
-    'aee6dccc06d9c05b': {0x9fc9cc: 'rt_bgscroll_wide32', 0xa58ef0: 'rt_ui2d_pane_calc32'},
+    'aee6dccc06d9c05b': {0x663b58: 'rt_stock32', 0x9fc9cc: 'rt_bgscroll_wide32', 0xa58ef0: 'rt_ui2d_pane_calc32'},
 }
 
 
@@ -416,6 +416,12 @@ def analyze(m, entry, seen, tables, entries, live_in, flagret):
 def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_entry, flagret, live_in, live_out, noret):
     out = [f'void {fname(GUEST_WINDOW + entry)}(Cpu *restrict c) {{', f'    ENTER32({entry:#x}u);',
            '    uint32_t fN = 0, fZ = 0, fC = 0, fV = 0, fa = 0, fb = 0, fr = 0; float fx = 0, fy = 0; double dx = 0, dy = 0;']
+    # Deluxe: keep the storage decision local to this pickup. The common
+    # handler overwrites r1 before calling the score popup, then retires the
+    # actor. Skip only the award, including its popup, never the retirement.
+    pickup = entry == 0x663cd0 and m.sites.get(0x663b58) == 'rt_stock32'
+    if pickup:
+        out.append('    const int stored_item = r1 == 0x53544f52u;')
     if entry in m.hooks:  # (a runtime function first: HOOKS)
         out.append(f'    {{ extern void {m.hooks[entry]}(Cpu *restrict c); {m.hooks[entry]}(c); }}')
     if live_entry & NZCV:
@@ -471,6 +477,9 @@ def emit(m, entry, seen, tables, entries, labels, direct, setter, need, live_ent
                 code = f'lr = {a + 4:#x}u; {fname(GUEST_WINDOW + t)}(c);'
             else:
                 code = f'lr = {a + 4:#x}u; CALL32({t:#x}u);'
+            if pickup and a == 0x663dd8:
+                assert t == 0x2221a0
+                code = 'if (!stored_item) { ' + code + ' }'
             if t in noret and i.cond == 14: code += ' return;'
             if t in flagret and live_out[a] & NZCV:
                 code += ' fN = c->nzcv >> 31; fZ = c->nzcv >> 30 & 1; fC = c->nzcv >> 29 & 1; fV = c->nzcv >> 28 & 1;'

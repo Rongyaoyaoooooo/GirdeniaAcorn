@@ -199,6 +199,11 @@ static bool kwait_(int64_t timeout_ns, const struct timespec *ts, uint64_t end) 
     }
     bool r = true;
     if (timeout_ns < 0) pthread_cond_wait(cv, &g_klock);
+#ifdef __ANDROID__
+    // Bionic supports sub-millisecond timeouts. Release the lock while waiting
+    // instead of polling through the last 1.5 ms of each guest timeout.
+    else r = pthread_cond_timedwait(cv, &g_klock, ts) == 0;
+#else
     else if (t_cur && timeout_ns < 2000000000) {
         // To the microsecond, as on the Switch: a timed wait of the host's (Windows) ends a millisecond late at the
         // least. Pikmin 1's and 2's sound emulation times its steps with waits of a few microseconds; each took over a
@@ -221,6 +226,7 @@ static bool kwait_(int64_t timeout_ns, const struct timespec *ts, uint64_t end) 
         }
         r = t_cur->wakes != w0;
     } else r = pthread_cond_timedwait(cv, &g_klock, ts) == 0;
+#endif
     g_blocked_ns += plat_now_ns() - t0;
     return r;
 }

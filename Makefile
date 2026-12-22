@@ -121,7 +121,7 @@ DEPINC   := -Ibuild/android/deps/include
 OSFLAGS  := -Wno-format -Wno-nullability-completeness  # (%llx for uint64_t: unsigned long here, the same size; VMA)
 # (--no-undefined: a missing symbol fails here, not as a dlopen error on the device. Vulkan: the API 33 stub, the
 # first with the 1.3 functions the renderer calls - the manifest requires Vulkan 1.3, which only Android 13+ reports)
-LDFLAGS  := -shared -fuse-ld=lld -Wl,-soname,libmain.so -Wl,--no-undefined -Lbuild/android/deps/lib -lSDL3 -lavformat -lavcodec -lavutil \
+LDFLAGS  := -shared -fuse-ld=lld -Wl,-soname,libmain.so -Wl,@build/android/rg_vk.rsp -Wl,--no-undefined -Lbuild/android/deps/lib -lSDL3 -lavformat -lavcodec -lavutil \
             -lswscale -lshaderc_shared -llog -landroid -lm -ldl \
             $(NDK)/toolchains/llvm/prebuilt/$(NDKHOST)/sysroot/usr/lib/aarch64-linux-android/33/libvulkan.so
 BACKEND_SRC := $(wildcard runtime/nvn/vulkan/*.c) $(wildcard runtime/nvn/vulkan/*.cpp)
@@ -258,6 +258,11 @@ $(B)/rt/%.o: runtime/%.c $(RT_HDRS)
 $(B)/inc/smaa_hlsl.inc: third_party/smaa/SMAA.hlsl
 	@mkdir -p $(dir $@)
 	LC_ALL=C tr -d '\r' < $< | LC_ALL=C tr '\200-\377' '?' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/^/"/' -e 's/$$/\\n"/' > $@
+ifeq ($(PLATFORM),android)
+$(B)/rt/nvn/vulkan/device.o: build/android/rg_vk.inc build/android/rg_vk.rsp
+build/android/rg_vk.inc build/android/rg_vk.rsp &: tools/android/rg_vk.py tools/android/rg_vk_symbols.txt build/android/src/vulkan-headers/registry/vk.xml
+	$(if $(PYTHON),$(PYTHON),python3) tools/android/rg_vk.py tools/android/rg_vk_symbols.txt
+endif
 $(B)/rt/nvn/smaa_data.o: $(B)/inc/smaa_hlsl.inc
 $(B)/rt/nvn/smaa_data.o: RTFLAGS += -I$(B)/inc -Ithird_party/smaa/Textures
 # the shipped shader list (tools/shader_list.py) is in exec.c; the inflater (miniz's tinfl, third_party/miniz) in inflate.c

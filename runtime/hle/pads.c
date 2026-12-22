@@ -54,6 +54,10 @@ static _Atomic int g_notice_player, g_notice_left;
 static _Atomic uint64_t g_notice_ns;
 static char g_names[PADS_PLAYERS][64];  // (each player's controller; written on the event loop, only shown)
 
+#ifdef __ANDROID__
+static _Atomic bool lower_cancel;
+void pads_lower_cancel(void);
+#endif
 static _Atomic int g_want;  // the controllers the game is held for (0: it isn't)
 
 static bool keyboard_is(int player) { return player == 1 && g_settings.keyboard_player == 1; }
@@ -318,14 +322,23 @@ void hold_picture(HoldPicture *h) {
 }
 
 // Holds the thread that asked until enough controllers are there; false: B pressed, by player 1 or anyone
+#ifdef __ANDROID__
+void pads_lower_cancel(void) { if(g_want)lower_cancel=true; }
+#endif
 static bool wait_for(int want) {
     HoldPicture hold = {0};
     uint64_t t0 = SDL_GetTicksNS();
     bool up = false, ok = true;
+#ifdef __ANDROID__
+    lower_cancel=false;
+#endif
     g_want = want;
     while (pads_count() < want && !g_rt_unwind) {
         uint64_t t = SDL_GetTicksNS(), b = input_player1_buttons();
         for (int p = 1; p < PADS_PLAYERS; p++) b |= g_p[p].buttons | g_p[p].script_b;
+#ifdef __ANDROID__
+        if(atomic_exchange(&lower_cancel,false)){ok=false;break;}
+#endif
         bool back = b >> BIND_B & 1;
         if (!back) up = true;  // (let go since the screen came)
         else if (up) { ok = false; break; }

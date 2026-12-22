@@ -854,9 +854,7 @@ static bool menu_tip(float) {
     bool go = false;
     float s = layout_scale(ImGui::GetIO().DisplaySize);
     if (popup_begin("##menutip", 520, s)) {
-        // both sticks pressed in first (Steam keeps the home button for its overlay), then the home button
         static const char *const home[] = {"Home button", "Xbox button", "PlayStation button"};  // (bind_label_family)
-        static const char *const sticks[] = {"both sticks pressed in", "LS + RS pressed in", "L3 + R3"};
         popup_heading("Reluxe has its own menu", 21 * s);
         ImGui::PushTextWrapPos(0);
         ImGui::PushStyleColor(ImGuiCol_Text, clean::text_dim);
@@ -864,7 +862,7 @@ static bool menu_tip(float) {
         ImGui::PopStyleColor();
         ImGui::Spacing();
         int fam = bind_label_family() % 3;
-        ImGui::Text("Open it in game with F1, or on a controller with %s (or the %s).", sticks[fam], home[fam]);
+        ImGui::Text("Open it in game with F1, or on a controller with Back + Start (or the %s).", home[fam]);
         ImGui::PopTextWrapPos();
         ImGui::Dummy(ImVec2(0, 12 * s));
         float bw = 150 * s;

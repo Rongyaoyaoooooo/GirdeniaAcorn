@@ -44,7 +44,8 @@ SDL=SDL3-3.4.18
 fetch https://github.com/libsdl-org/SDL/releases/download/release-3.4.18/$SDL.tar.gz \
       9c75cf16330322c217dedd2e0609f1124f1b54b8633e763467b4684d0f4334a3 $SDL.tar.gz
 [ -d "$S/$SDL" ] || tar -xzf "$S/$SDL.tar.gz" -C "$S"
-if [ ! -f "$P/lib/libSDL3.so" ]; then
+if [ ! -f "$P/lib/libSDL3.so" ] || [ tools/android/rg_aaudio.py -nt "$P/lib/libSDL3.so" ]; then
+    "${PYTHON:-python3}" tools/android/rg_aaudio.py "$S/$SDL"
     NDKBUILD NDK_PROJECT_PATH=null APP_BUILD_SCRIPT="$(cygpath -w "$S/$SDL/Android.mk" 2>/dev/null || echo "$S/$SDL/Android.mk")" \
         APP_PLATFORM=android-$API APP_ABI=arm64-v8a APP_STL=c++_shared APP_OPTIM=release \
         NDK_OUT="$(cygpath -w "$A/obj/sdl" 2>/dev/null || echo "$A/obj/sdl")" \

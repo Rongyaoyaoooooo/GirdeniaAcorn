@@ -162,9 +162,9 @@ void course_late_sample(void) {
     if (!deadline) return;
     uint64_t now = plat_now_ns();
     // The update thread normally polls as the previous render starts.
-    // Leave just over 3 ms for simulation before the next render, never wait on missed frames.
-    uint64_t poll = deadline + 13500000;
-    if (poll > now && poll - now <= 14000000) {
+    // Reserve 2.5 ms for simulation and never wait on missed frames.
+    uint64_t poll = deadline + 14200000;
+    if (poll > now && poll - now <= 15000000) {
         plat_sleep_until_ns(poll);
         static int n;
         if (n++ < 3) LOG("[pace] sample deferred %.2f ms\n", (poll-now)/1e6);
@@ -214,10 +214,15 @@ void game_pace_present(int interval) {
     // sudden timing changes as a course loads.
     extern _Atomic int64_t rg_display_ns;
     int64_t edge = atomic_load(&rg_display_ns);
+    // A display callback may have arrived during the pacing sleep.
+    now = plat_now_ns();
     if (edge && atomic_load(&course_deadline) && !online_playing() &&
         now >= (uint64_t)edge && now - edge < 50000000) {
         const int64_t p = 16666667;
-        int64_t phase = ((int64_t)next - edge + 10*p + p/2) % p - p/2;
+        // Budget the rest of the refresh for the render thread and GPU.
+        // On RG DDS, offsets near 4 ms miss the compositor latch in 1-2.
+        const int64_t offset = 1150000;
+        int64_t phase = ((int64_t)next - edge - offset + 10*p + p/2) % p - p/2;
         next -= phase > 180000 ? 180000 : phase < -180000 ? -180000 : phase;
     }
 #endif
@@ -910,6 +915,7 @@ static void hud_frame(const char *place, uint32_t timer, uint32_t tick, bool mov
     bool at_map=place && !strcmp(place,"the world map") && !timer;
     if(!at_map)map_labels[0]=map_labels[1]=0;
     map_live=at_map && map_frame(state,iris);
+    if(map_live)state[12]=0;
     title_frame(state,place,iris);
     choice_frame(state,iris);
     stock_gate(world>=1 && world<=9 && timer && moving && light==255 && state[0] && tick>4096);
@@ -924,7 +930,14 @@ static void hud_frame(const char *place, uint32_t timer, uint32_t tick, bool mov
         }
     }
     pthread_mutex_lock(&hud_lock);
-    memcpy(hud_copy,state,sizeof(state));
+    // Junctions keep the world header and controls but have no course card.
+    bool junction = at_map && !state[0] && hud_copy[0]==2;
+    if(junction){
+        hud_copy[12]=-1;
+        hud_copy[5]=map_panel;
+        hud_copy[11]=iris?iris-1:255;
+        hud_copy[19]=menu_confirm;
+    }else memcpy(hud_copy,state,sizeof(state));
     // Only publish transitional pages to the display. The stock gate, input
     // and game HUD keep using the actual scene, even during a slow load.
     static int last_scene,loading,leaving,arrival,course_world,intro_end;
@@ -938,12 +951,25 @@ static void hud_frame(const char *place, uint32_t timer, uint32_t tick, bool mov
     }else if(world && last_scene==2 && world<=9){
         // Course archive opens before the coloured wipe. A pipe keeps its
         // course; never replace it with a new course intro.
-        hud_copy[0]=7;hud_copy[1]=world;hud_copy[2]=number;
-        hud_copy[3]=++loading;
-        // Course HUD values become valid shortly before control returns.
-        hud_copy[4]=timer && state[1]==world?++intro_end:0;
-        hud_copy[11]=255;
-    }else if(place && !strcmp(place,"the world map")){
+        ++loading;
+        // The clock is frozen for the spawn pose. Publish the real HUD once
+        // populated, without advancing last_scene or enabling gameplay input.
+        if(timer && state[1]==world && state[6]>0 && loading>140){
+            if(!intro_end)LOG("[lower] course HUD ready at present %d, aperture %d\n",loading,iris);
+            ++intro_end;
+            hud_copy[0]=1;
+            hud_copy[11]=iris?iris-1:255;
+            extern int cheats_lives(void);
+            int lives=cheats_lives();
+            if(lives>=0 && lives<=99)hud_copy[3]=lives;
+            hud_copy[15]=0;
+        }else{
+            hud_copy[0]=7;hud_copy[1]=world;hud_copy[2]=number;
+            hud_copy[3]=loading;hud_copy[4]=0;
+            hud_copy[5]=iris;
+            hud_copy[11]=255;
+        }
+    }else if(!junction && place && !strcmp(place,"the world map")){
         if(last_scene==1 && !arrival && leaving<55){
             // Scene switch precedes the actual mask (including a lost life).
             hud_copy[0]=8;hud_copy[3]=++leaving;

@@ -1480,6 +1480,11 @@ void ui_window_init(void) {
     SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
 #endif
     extern bool input_leave_pads(void);  // (runtime/hle/input.c: test runs open no controller)
+#ifdef __ANDROID__
+    // SDL AAudio otherwise requests a 20 ms callback and stages three such buffers.
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "240", SDL_HINT_DEFAULT);
+    SDL_SetHintWithPriority(SDL_HINT_AUDIO_DEVICE_STREAM_ROLE, "Game", SDL_HINT_DEFAULT);
+#endif
     if (!SDL_Init(SDL_INIT_VIDEO | (input_leave_pads() ? 0 : SDL_INIT_GAMEPAD))) FATAL("SDL_Init: %s\n", SDL_GetError());
 #ifdef VKGL
     choose_api();

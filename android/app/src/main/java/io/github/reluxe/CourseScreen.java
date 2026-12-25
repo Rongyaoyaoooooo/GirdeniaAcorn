@@ -34,7 +34,43 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
     private int mode;
     private android.widget.FrameLayout stage;
     private Panel outgoing;
-    private void retire(boolean gap){
+    private long selectorGap,helpSince;
+    private final int[] beforeHelp=new int[64];
+    private int helpPhase;
+    // The selector releases input well before the upper iris closes, and
+    // reacquires it after reopening. Change the visible page under the mask.
+    private boolean syncHelp(){
+        if(state[0]==4 && state[3]==1){
+            System.arraycopy(state,0,beforeHelp,0,64);
+            helpPhase=0;
+            return false;
+        }
+        if(state[0]!=5 || state[1]!=8){
+            if(state[0]!=0 && state[0]!=4)helpPhase=beforeHelp[0]=0;
+            return false;
+        }
+        if(beforeHelp[0]!=4)return false;
+        long now=android.os.SystemClock.uptimeMillis();
+        int light=state[11];
+        if(helpPhase==0){helpPhase=1;helpSince=now;}
+        if(helpPhase==1 && (light<=32 || now-helpSince>1800)){
+            helpPhase=2;helpSince=now;
+        }else if(helpPhase==2 || helpPhase==4){
+            // When the iris is entirely closed no geometry is submitted.
+            // A missing sample looks fully lit. Wait for an opening radius.
+            if((light>32 && light<255) || now-helpSince>3000)
+                helpPhase++;
+            else light=state[11]=0;
+        }else if(helpPhase==3 && light<=32){
+            helpPhase=4;helpSince=now;
+        }
+        if(helpPhase!=1 && helpPhase<4)return false;
+        System.arraycopy(beforeHelp,0,state,0,64);
+        state[11]=light;
+        state[2]=8;
+        return true;
+    }
+    private void retire(boolean gap,boolean retain){
         Panel old=view;
         old.removeCallbacks(this);
         old.detach();
@@ -50,22 +86,53 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         // The selector controllers go away between dialogs. Keep the field
         // visible across their handoff while the controls leave independently.
         boolean field=(old.v[0]==4 || old.v[0]==5) && old.v[11]==255;
-        if(field){old.exitAt=android.os.SystemClock.uptimeMillis();old.invalidate();}
+        if(field && !retain){old.exitAt=android.os.SystemClock.uptimeMillis();old.invalidate();}
         // Returning from player count rebuilds the save selector (~1.2 s).
         int hold=old.v[0]==5 && old.v[1]==3?1100:1550;
-        old.animate().alpha(0f).setStartDelay(old.v[0]>=6?210:!gap?60:field?hold:24).setDuration(field && gap?280:130)
+        old.animate().alpha(0f).setStartDelay(retain?380:old.v[0]>=6?210:!gap?60:field?hold:24).setDuration(field && gap?280:130)
             .withEndAction(()->{
                 if(outgoing==old){stage.removeView(old);outgoing=null;}
             }).start();
     }
-    CourseScreen(Activity a) {
+    private boolean restoring;
+    CourseScreen(Activity a) { this(a, false); }
+    CourseScreen(Activity a, boolean restore) {
+        restoring = restore;
         host=a;
         displays=a.getSystemService(DisplayManager.class);
         displays.registerDisplayListener(this,ui);
         open();
         ui.post(this);
     }
+    // Only this app's own lower panel. Never capture the display behind it.
+    private void publishLower() {
+        if (android.os.Build.VERSION.SDK_INT < 34 || stage == null || view == null ||
+                stage.getWidth()!=960 || stage.getHeight()!=720 || host.isFinishing()) return;
+        Bitmap b=Bitmap.createBitmap(960,720,Bitmap.Config.ARGB_8888);
+        try {
+            stage.draw(new Canvas(b));
+            java.io.ByteArrayOutputStream jpeg=new java.io.ByteArrayOutputStream();
+            if (!b.compress(Bitmap.CompressFormat.JPEG, 88, jpeg) || jpeg.size()>360000) return;
+            android.content.Intent frame=new android.content.Intent("local.girdenia.LOWER_FRAME")
+                .setPackage("local.girdenia.home.preview")
+                .addFlags(android.content.Intent.FLAG_RECEIVER_FOREGROUND)
+                .putExtra("time",android.os.SystemClock.elapsedRealtime())
+                .putExtra("jpeg",jpeg.toByteArray());
+            host.sendBroadcast(frame,null,android.app.BroadcastOptions.makeBasic()
+                .setShareIdentityEnabled(true).toBundle());
+            // Hold a noninteractive last frame during the HOME window handoff.
+            // Detach game controls immediately; only the frozen panel survives.
+            Presentation last=window;
+            android.widget.ImageView still=new android.widget.ImageView(last.getContext());
+            still.setImageBitmap(b);
+            last.getWindow().addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            last.setContentView(still);
+            window=null;
+            ui.postDelayed(last::dismiss,450);
+        } catch (RuntimeException e) { Log.w("AcornHUD","Lower preview unavailable",e); }
+    }
     void stop() {
+        publishLower();
         stopped=true;
         ui.removeCallbacks(this);
         if(view!=null)view.removeCallbacks(this);
@@ -77,7 +144,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         dual(false);
         if(view!=null){view.removeCallbacks(this);view.animate().cancel();view.detach();}
         if(outgoing!=null)outgoing.animate().cancel();
-        outgoing=null;stage=null;mode=0;
+        outgoing=null;stage=null;mode=0;selectorGap=0;
         if(window!=null)window.dismiss();
         window=null;view=null;key=0;
     }
@@ -118,55 +185,112 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         if(window==null)open();
         if(window==null){ui.postDelayed(this,500);return;}
         snapshot(state);
-        if(state[0]==4 && state[3]==0){ui.postDelayed(this,16);return;}
+        boolean frozenHelp=syncHelp();
+        boolean emptySelector=state[0]==4 && state[3]==0;
+        // The file controller releases focus before help owns it (and vice
+        // versa). Hold only the drawn panel, never forward taps during the gap.
+        if((state[0]==0 || emptySelector) && view!=null &&
+                ((mode==4 && (view.v[2]==8 || view.tapped==8)) || (mode==5 && view.v[1]==8))){
+            long now=android.os.SystemClock.uptimeMillis();
+            if(selectorGap==0)selectorGap=now;
+            if(now-selectorGap<350){
+                view.retired=true;
+                view.postOnAnimation(this);
+                return;
+            }
+        }else if(selectorGap!=0){
+            selectorGap=0;
+            if(view!=null)view.retired=false;
+        }
+        if(emptySelector){ui.postDelayed(this,16);return;}
         int next=state[0];
-        if(next==8 || (next==7 && state[3]<92)){
+        // While the map is still on screen, follow the native aperture.
+        // Some transitions have no circular panel, so retain the timed fallback.
+        if(next==8 || (next==7 && mode==2 && state[3]<180 && view.cover<1f)){
             if(view!=null){
                 view.retired=true;
                 if(next==8){
                     view.v[11]=Math.min(view.v[11],state[11]);
-                }else view.cover=Math.max(0,Math.min(1,(state[3]-63)/28f));
+                }else{
+                    view.sampleCover();
+                    if(view.closeAt!=0)view.cover=Math.max(view.cover,Math.min(1f,
+                        (android.os.SystemClock.uptimeMillis()-view.closeAt)/420f));
+                    // A single black present can precede the coloured iris.
+                    float closed=(state[3]-150)/28f;
+                    view.cover=Math.max(view.cover,Math.min(1,closed));
+                    view.v[11]=255;
+                }
                 view.invalidate();
                 view.postOnAnimation(this);
             }else ui.postDelayed(this,16);
             return;
         }
+        if(next==1 && mode==7 && state[11]==0 && view.cover<1f){
+            // A fully closed spawn mask can precede the visible end of the
+            // intro. Hold the card until the first real aperture.
+            if(view.waitSince==0)view.waitSince=android.os.SystemClock.uptimeMillis();
+            if(android.os.SystemClock.uptimeMillis()-view.waitSince<800){
+                view.postOnAnimation(this);return;
+            }
+        }
         if(next==0){
-            if(view!=null)retire(true);
+            if(view!=null)retire(true,false);
             ui.postDelayed(this,24);
             return;
         }
         if(next!=mode || ((next==4 || next==5) && view.v[1]!=state[1])
             || (next==4 && view.v[3]!=state[3])
             || (next==5 && state[1]==7 && view.v[4]!=state[4])){
-            if(view!=null)retire(false);
+            // These two pages share a backdrop. Crossfade their controls
+            // together instead of removing the selector before help is ready.
+            boolean helpPair=(next==5 && state[1]==8 && mode==4) ||
+                (next==4 && mode==5 && view.v[1]==8);
+            boolean fromIntro=next==1 && (mode==7 || (mode==2 && view.cover>0));
+            if(view!=null)retire(false,helpPair || fromIntro);
             mode=next;
             view=new Panel(window.getContext(),host);
             view.continuousField=(next==4 || next==5) && outgoing!=null && (outgoing.v[0]==4 || outgoing.v[0]==5 || outgoing.v[0]==9)
                 && outgoing.getAlpha()>=0.999f && outgoing.v[11]==255;
-            view.setAlpha(0f);
+            if(helpPair && outgoing.v[11]==255 && state[11]==255){
+                outgoing.exitAt=0;
+                view.helpBlend=true;
+            }
+            view.fromIntro=fromIntro;
+            if(next==7 && outgoing!=null)view.maskColor=outgoing.maskColor;
+            // Resume directly into the already visible panel, avoiding a fade from black.
+            view.setAlpha(restoring ? 1f : 0f);
+            restoring = false;
             stage.addView(view,-1,-1);
         }
         if(next==6 || next==7 || next==9){
+            if(next==7 && state[3]>145 && state[5]>0 && state[5]<256)state[11]=state[5]-1;
             view.transition(state);
-            if(((next==6 || next==9) && state[11]<255) || (next==7 && (state[3]<130 || (state[4]>0 && state[4]<20))))view.postOnAnimation(this);
+            if(next==7 && state[3]>=view.introStart+8 && state[11]==255)view.sampleIntro();
+            if(next==7 || state[11]<255)view.postOnAnimation(this);
             else ui.postDelayed(this,24);
             return;
         }
         if(state[0]==3 || state[0]==4 || state[0]==5){
             view.titleUpdate(state);view.reveal();
-            if(state[0]==3)view.postOnAnimation(this);
+            view.retired=frozenHelp;
+            view.helpMask=frozenHelp || (next==5 && state[1]==8);
+            if(state[0]==3 || state[11]!=255 || (next==5 && state[1]==8))view.postOnAnimation(this);
             else ui.postDelayed(this,24);
             return;
         }
         if(state[0]==2){
+            // A cancelled entry can return directly to the existing map.
+            if(view.cover>0 || view.retired){
+                view.retired=false;view.cover=0;view.closeAt=0;view.invalidate();
+            }
             boolean accepted=view.v[0]==2 && state[19]!=view.v[19] && state[5]==10;
             view.update(state,false);view.reveal();
             if(accepted)watchMenuExit(view);
             if(view.v[0]==2 && !view.kind.isEmpty()){
                 stopWorld=view.v[1];stopCourse=view.v[2];stopName=view.caption;
             }else stopWorld=0;
-            ui.postDelayed(this,24);return;
+            if(state[11]!=255)view.postOnAnimation(this);else ui.postDelayed(this,16);
+            return;
         }
         int id=state[1]*1000+state[2]+state[12]*100000;
         if(key!=id){
@@ -204,7 +328,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
             public void run(){
                 if(!live() || !src.getHolder().getSurface().isValid())return;
                 try{
-                    PixelCopy.request(src,sample,result->{
+                    PixelCopy.request(RecompActivity.getNativeSurface(),sample,result->{
                         if(!live())return;
                         if(result==PixelCopy.SUCCESS){
                             sample.getPixels(pixels,0,32,0,0,32,20);
@@ -256,7 +380,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         int height=Math.min(h,Math.round(w*288f/878)),top=Math.min(h-height,Math.round(h*.41f));
         Bitmap shot=Bitmap.createBitmap(878,288,Bitmap.Config.ARGB_8888);
         try{
-            PixelCopy.request(src,new Rect(0,top,w,top+height),shot,result->{
+            PixelCopy.request(RecompActivity.getNativeSurface(),new Rect(0,top,w,top+height),shot,result->{
                 if(stopped||key!=id||result!=PixelCopy.SUCCESS||state[11]!=255)return;
                 tries=3;
                 loader.execute(()->{
@@ -281,11 +405,102 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         private final Bitmap[] items=new Bitmap[10];
         private long changed,panelChanged;
         private int lastPanel;
-        private boolean retired,revealed,continuousField;
+        private boolean retired,revealed,continuousField,helpBlend,fromIntro,helpMask;
         private long enterAt,exitAt;
         private float cover;
+        private int maskColor=Color.BLACK;
+        private Bitmap maskProbe;
+        private static int delta(int a,int b){
+            return Math.max(Math.abs(Color.red(a)-Color.red(b)),
+                Math.max(Math.abs(Color.green(a)-Color.green(b)),Math.abs(Color.blue(a)-Color.blue(b))));
+        }
+        // Course files are opened at different points in the walk-in.
+        // For coloured masks measure the remaining exposed area directly.
+        void sampleCover(){
+            if(copying)return;
+            android.view.Surface src=RecompActivity.getNativeSurface();
+            if(src==null || !src.isValid())return;
+            if(maskProbe==null)maskProbe=Bitmap.createBitmap(60,36,Bitmap.Config.ARGB_8888);
+            copying=true;
+            try{
+                PixelCopy.request(src,maskProbe,status->{
+                    copying=false;
+                    if(status!=PixelCopy.SUCCESS || v[0]!=2 || !retired)return;
+                    int fill=maskProbe.getPixel(0,0);
+                    if(delta(fill,maskProbe.getPixel(59,0))>10 ||
+                        delta(fill,maskProbe.getPixel(0,35))>10 ||
+                        delta(fill,maskProbe.getPixel(59,35))>10)return;
+                    int visible=0;
+                    for(int y=0;y<36;y+=2)for(int x=0;x<60;x+=2)
+                        if(delta(fill,maskProbe.getPixel(x,y))>12)visible++;
+                    if(visible>515 || (visible<6 && cover<.35f))return;
+                    maskColor=fill;
+                    float observed=visible<6?1f:1f-(float)Math.sqrt(visible/540f);
+                    if(closeAt==0)closeAt=android.os.SystemClock.uptimeMillis()-(long)(observed*420);
+                    cover=Math.max(cover,observed);
+                    invalidate();
+                },getHandler());
+            }catch(IllegalArgumentException ignored){copying=false;}
+        }
+        private long waitSince;
+        private int introStart, nextShot;
+        private long introAt, closeAt;
+        private final Bitmap[] shots=new Bitmap[3];
+        private final Rect band=new Rect(12,130,212,280), floorStrip=new Rect(0,280,600,360);
+        private final Rect bandDst=new Rect(0,280,320,560), floorDst=new Rect(0,560,960,720);
+        private final Paint filter=new Paint(Paint.FILTER_BITMAP_FLAG);
+        private Bitmap courseArt;
+        private boolean copying;
+        void sampleIntro(){
+            if(copying || retired)return;
+            android.view.Surface src=RecompActivity.getNativeSurface();
+            if(src==null || !src.isValid())return;
+            copying=true;
+            if(shots[nextShot]==courseArt && courseArt!=null)nextShot=(nextShot+1)%shots.length;
+            if(shots[nextShot]==null)shots[nextShot]=Bitmap.createBitmap(600,360,Bitmap.Config.ARGB_8888);
+            Bitmap shot=shots[nextShot];
+            nextShot=(nextShot+1)%shots.length;
+            try{
+                PixelCopy.request(src,shot,status->{
+                    copying=false;
+                    if(retired || status!=PixelCopy.SUCCESS || v[0]!=7)return;
+                    // Only take the text-free sides of the current course
+                    // card and the complete ground strip. Never repeat the
+                    // name, player portrait or lives on the lower display.
+                    int lit=0;
+                    for(int x=10;x<600;x+=40)
+                        if((shot.getPixel(x,291)&0x00f8f8f8)!=0)lit++;
+                    // Reject a still-visible island of the field under the
+                    // shrinking aperture, even when the corners already match.
+                    for(int y=140;y<280;y+=20)
+                        if(delta(shot.getPixel(24,y),shot.getPixel(193,y))>40)return;
+                    if(lit<10 || delta(shot.getPixel(6,6),shot.getPixel(593,6))>16 ||
+                        delta(shot.getPixel(12,132),shot.getPixel(587,132))>35)return;
+                    courseArt=shot;
+                    invalidate();
+                },getHandler());
+            }catch(IllegalArgumentException ignored){copying=false;}
+        }
+        // Composite directly on the display canvas; avoid allocating and
+        // uploading a second full-size bitmap on every frame.
+        private void drawIntro(Canvas c){
+            float t=Math.min(1f,Math.max(0,getDrawingTime()-introAt)/550f);
+            float shift=38*(1-t)*(1-t);
+            for(int i=0;i<3;i++){
+                c.save();c.translate(320*i,0);
+                c.scale(1,1+shift/560);
+                if(i==1){c.translate(320,0);c.scale(-1,1);}
+                c.drawBitmap(courseArt,band,bandDst,filter);
+                c.translate(0,560);c.scale(1,-1);
+                c.drawBitmap(courseArt,band,bandDst,filter);
+                c.restore();
+            }
+            c.save();c.translate(0,shift);
+            c.drawBitmap(courseArt,floorStrip,floorDst,filter);
+            c.restore();
+            if(t<1)postInvalidateOnAnimation();
+        }
         private long menuCloseStart;
-        private static final int GOLD=0xffefa849;
         void transition(int[] s){
             boolean intro=s[0]==7;
             if(!revealed){
@@ -296,19 +511,8 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
                     buildSelectGuide(s[1]==2);
                     Arrays.fill(fileRects,null);
                 }else if(intro){
-                    grad(b,0,0,960,720,0,0xffe5ad4c,0xffa2aa43);
-                    for(int y=0;y<=752;y+=64)for(int x=0;x<=960;x+=64){
-                        path.reset();path.moveTo(x-32,y);path.lineTo(x,y-32);
-                        path.lineTo(x+32,y);path.lineTo(x,y+32);path.close();
-                        p.setColor(0x14fff6a1);b.drawPath(path,p);
-                    }
-                    b.save();
-                    b.translate(-48,348);
-                    b.scale(1.1f,1.1f);
-                    landscape(b,Math.max(1,Math.min(9,s[1])),false);
-                    b.restore();decor.clear();
-                    // The upper card already shows the course and life count.
-                    // Continue its field down to the bottom edge.
+                    introStart=s[3];introAt=android.os.SystemClock.uptimeMillis();
+                    b.drawColor(maskColor);
                 }else{
                     grad(b,0,0,960,720,0,0xff02adff,0xff0051ca);
                     for(int y=0;y<=752;y+=64)for(int x=0;x<=960;x+=64)diamond(b,x,y);
@@ -318,7 +522,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
                     }
                 }
             }
-            if(v[0]!=0 && s[11]==v[11] && (!intro || (v[3]>=125 && (v[4]>=18 || s[4]==v[4]))))return;
+            if(v[0]!=0 && s[11]==v[11] && (!intro || (v[3]>=introStart+25 && (v[4]>=18 || s[4]==v[4]))))return;
             System.arraycopy(s,0,v,0,v.length);
             invalidate();
         }
@@ -330,7 +534,17 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
             if(v[11]<255){setAlpha(1f);return;}
             if(menu){
                 enterAt=android.os.SystemClock.uptimeMillis();
+                if(helpBlend){
+                    enterAt=0;
+                    animate().alpha(1f).setDuration(205).start();
+                    return;
+                }
                 if(continuousField){setAlpha(1f);return;}
+            }
+            if(fromIntro){
+                setAlpha(1f);
+                enterAt=android.os.SystemClock.uptimeMillis();
+                return;
             }
             animate().alpha(1f).setDuration(v[0]==2?235:menu?185:155)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.3f)).start();
@@ -377,6 +591,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         void update(int[] s,boolean force) {
             // The map's world comes from the localized name, not the course timer.
             if(s[0]==2 && v[0]==2)s[1]=v[1];
+            if(s[0]==2 && s[12]==-1)s[4]=s[7]=-1;
             if(!force && Arrays.equals(v,s))return;
             if(s[0]==2){
                 // Loading layouts contain sample glyphs and control codes. Only
@@ -385,6 +600,9 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
                 int world=0;
                 for(int w=1;w<worlds.length;w++)
                     if(raw.equals(worlds[w]) || raw.startsWith(worlds[w]+"-")){world=w;break;}
+                // A junction can keep a previous caption while its index is
+                // unresolved. The iris is independent of the label lookup.
+                if(v[0]==2 && v[11]!=s[11]){v[11]=s[11];invalidate();}
                 if(world==0)return;
                 stopAt(s,world);return;
             }
@@ -633,7 +851,19 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
                     shine(c,792,451,68,k);
                 }else{
                     float bump=t<1?18*(float)Math.sin(t*Math.PI):0;
-                    icon(c,items[item],792,451-bump*.4f,118+bump);
+                    float hop=0,squash=0;
+                    if(t>=1 && v[15]!=0 && !retired && v[11]==255){
+                        float phase=((now-changed-840)%1050)/1050f;
+                        float u=Math.min(1,phase*1.55f);
+                        hop=4*u*(1-u);
+                        squash=Math.max(0,1-Math.abs(phase-.66f)*15);
+                        postInvalidateOnAnimation();
+                    }
+                    float y=451-bump*.4f-19*hop+4*squash;
+                    c.save();
+                    c.scale(1+.09f*squash-.025f*hop,1-.09f*squash+.025f*hop,792,y);
+                    icon(c,items[item],792,y,118+bump);
+                    c.restore();
                     shine(c,792,451,74,t);
                 }
             }
@@ -768,13 +998,15 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
             String name=label(s,20,48),code=titles.optString(name,"");
             int n=s[2];
             // Non-course stops can retain the previous TextBox until the next layout pass.
-            if(s[6]==0)return;
+            boolean fork=s[12]==-1;
+            if(fork){n=0;s[4]=s[7]=-1;}
+            else if(s[6]==0)return;
             if(s[7]<0)code="";
             else if(code.isEmpty() || (n<=9&&!code.equals(Integer.toString(n))) ||
                     (n>9 && Character.isDigit(code.charAt(0))))return;
             boolean course=!code.isEmpty();
-            String text=course?name:n==38?"起点":n>=32&&n<=34?"奇诺比奥之家":worlds[world];
-            boolean change=newWorld||v[2]!=n||!text.equals(caption);
+            String text=fork?"无关卡信息":course?name:n==38?"起点":n>=32&&n<=34?"奇诺比奥之家":worlds[world];
+            boolean change=newWorld||v[12]!=s[12]||(!fork && v[2]!=n)||!text.equals(caption);
             if(v[0]==2 && v[5]!=s[5]){
                 menuCloseStart=0;lastPanel=v[5];panelChanged=android.os.SystemClock.uptimeMillis();
             }
@@ -1331,18 +1563,29 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
         }
         @Override
         protected void onDraw(Canvas c){
-            if(v[0]==0||v[11]==0)return;
+            if(v[0]==0)return;
+            if(v[11]==0){c.drawColor(Color.BLACK);return;}
             c.save();
             if(getWidth()<getHeight()){c.translate(getWidth(),0);c.rotate(90);c.scale(getHeight()/960f,getWidth()/720f);}
             else c.scale(getWidth()/960f,getHeight()/720f);
+            if(fromIntro && enterAt!=0){
+                // Keep the actual patterned intro underneath this opening.
+                float t=Math.min(1f,Math.max(0,getDrawingTime()-enterAt)/360f);
+                if(t>=1 || v[11]<255)enterAt=0;
+                else{
+                    path.reset();path.addCircle(480,360,602*t*(2-t),Path.Direction.CW);
+                    c.clipPath(path);postInvalidateOnAnimation();
+                }
+            }
             dst.set(0,0,960,720);p.setColor(WHITE);
             if(v[0]==3)drawTitle(c);
             else {
             c.drawBitmap(backdrop,null,dst,p);
             if(v[0]==7){
-                float t=Math.min(1,Math.max(0,(v[3]-95)/26f));
-                if(v[4]>0)t*=Math.max(0,1-v[4]/18f);
-                c.drawColor((Math.round(255*(1-t))<<24)|(GOLD&0xffffff));
+                if(courseArt!=null)drawIntro(c);
+                float t=Math.min(1,Math.max(0,getDrawingTime()-introAt)/400f);
+                if(t<1)postInvalidateOnAnimation();
+                c.drawColor((Math.round(255*(1-t))<<24)|(maskColor&0xffffff));
             }else if(v[0]==4 || v[0]==5){
                 long now=android.os.SystemClock.uptimeMillis();
                 float in=enterAt==0?1f:Math.min(1f,(now-enterAt)/185f);
@@ -1367,7 +1610,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
             }
             if(cover>0){
                 c.save();path.reset();path.addCircle(480,360,602*(1-cover),Path.Direction.CW);
-                c.clipOutPath(path);c.drawColor(GOLD);c.restore();
+                c.clipOutPath(path);c.drawColor(maskColor);c.restore();
             }
             float aperture=602;
             if(v[0]==2 && v[5]==10 && menuCloseStart!=0){
@@ -1379,7 +1622,7 @@ final class CourseScreen implements Runnable, DisplayManager.DisplayListener {
                 if(remaining>0)postInvalidateOnAnimation();
             }
             if(v[11]<255 || aperture<602){
-                if(v[0]==1 || v[0]==2 || v[0]==9 || (v[0]==6 && v[1]!=0)){
+                if(helpMask || v[0]==7 || v[0]==1 || v[0]==2 || v[0]==9 || (v[0]==6 && v[1]!=0)){
                     // Same opening as the course iris, centred on the route.
                     path.reset();
                     path.addCircle(480,360,Math.min(602*v[11]/255f,aperture),Path.Direction.CW);

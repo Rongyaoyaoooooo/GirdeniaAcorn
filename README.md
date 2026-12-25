@@ -6,6 +6,16 @@
 - 适配任天堂键位、触控、振动、音频和 Adreno 渲染。双摇杆同时按下不再打开 Reluxe 设置，仍可通过 Back + Start 或 F1 进入。
 - 本仓库只发布移植源码与构建工具。游戏文件、重编译生成的游戏库、提取的贴图、中文字体、额外驱动及存档均需自行准备。请勿上传含游戏资源的本地构建产物。
 
+## Girdenia Home 卡片
+
+U 豪华版的代号为 `AcornU`，目标包名为 `io.github.reluxe`。Gradle 在 preBuild 前运行 `tools/android/home_card.py`，可通过 `PYTHON` 指定 Python 3。
+
+近期更新调整了冒险提示、岔路口关卡信息、进关转场和储备道具显示，并调整 Android 音频缓冲和帧调度。更新本体时请同步构建对应的运行库。
+
+将环境变量 `GIRDENIA_CARDS` 设为本机素材根目录的绝对路径，也可以在用户目录的 `.girdenia/cards-root.txt` 中写入这条路径（UTF-8）。环境变量优先。每款游戏的目录结构为 `<根目录>/<代号>/girdenia/`，只读取 `card.json`、`icon.png`、`upper.png`、`scene.json` 和 `sound.wav`。请将素材留在源码树外。
+
+构建会在签名前把这五个文件写入 APK 的 `assets/girdenia/`。未配置素材根目录时沿用普通构建。配置后若文件缺失、包名不匹配或超出桌面读取上限，打包会报错。固定三维标题采用 format 2 单帧场景，轨道设置 `billboard: true`，不设旋转支点。可用 `jar tf game.apk` 检查路径。
+
 ## RG DDS 构建说明
 
 先按下方上游 Android 文档准备 SDK、NDK、JDK 和依赖，使用 GNU Make 4.3 或更新版本。为构建用的 Python 安装 Pillow 和 texture2ddecoder。执行 `tools/android/apk.sh` 前可设置以下环境变量。

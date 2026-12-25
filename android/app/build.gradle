@@ -10,6 +10,16 @@ def sdlJava = file("${staged}/src/SDL3-3.4.18/android-project/app/src/main/java"
 // the version: the PC builds' (runtime/ui/launcher.mm LARECOMP_VERSION "v0.0.6" -> 0.0.6, version code 6)
 def ver = (file('../../runtime/ui/launcher.mm').text =~ /#define LARECOMP_VERSION "v([0-9.]+)"/)[0][1]
 
+// A separate generated source directory keeps private media out of the source tree.
+def homeAssets = layout.buildDirectory.dir("generated/girdeniaAssets")
+def prepareHomeCard = tasks.register("prepareHomeCard", Exec) {
+    def python = System.getenv("PYTHON") ?: (File.separator == '/' ? "python3" : "python")
+    commandLine python, file("../../tools/android/home_card.py"), homeAssets.get().asFile
+    outputs.dir(homeAssets)
+    outputs.upToDateWhen { false }
+}
+tasks.named("preBuild").configure { dependsOn prepareHomeCard }
+
 android {
     namespace = 'io.github.reluxe'
     compileSdk = 35
@@ -25,7 +35,7 @@ android {
         java.srcDirs += [sdlJava]
         jniLibs.srcDirs = ["${staged}/jniLibs"]
         if (file("${staged}/res").isDirectory()) res.srcDirs = ["${staged}/res"]
-        assets.srcDirs = ["${staged}/assets"]
+        assets.srcDirs = ["${staged}/assets", homeAssets.get().asFile]
     }
     buildTypes {
         release {

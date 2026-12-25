@@ -1319,6 +1319,11 @@ static void *renderer_tick(void *arg) {
         int dev_frames = 0;
         if (SDL_GetAudioDeviceFormat(SDL_GetAudioStreamDevice(r->stream), &dev, &dev_frames) && dev_frames > 0) {
             period = dev_frames * (int)r->sample_rate / (dev.freq ? dev.freq : 48000);
+#ifdef __ANDROID__
+            // Two device periods plus one DSP update, never below three updates.
+            // The A2DP mixer drains four callbacks together on RG DDS.
+            target = (SDL_GetHintBoolean("RG_DDS_LARGE_BURST", false) ? 6 : 3) * (int)N;
+#endif
             int t = 2 * period + (int)N;
             if (t > target) target = t;
             LOG("[audren] device %d Hz, %d channels, %d frames/period; queue target %d samples\n", dev.freq,
@@ -1328,11 +1333,11 @@ static void *renderer_tick(void *arg) {
     int speakers = g_settings.speakers, since = 0;
     Drain drain = {0};
 #ifdef __ANDROID__
-    // AAudio on RG DDS drains four 5 ms DSP updates at a time. Keep the SDK
+    // Some output routes drain several 5 ms DSP updates at a time. Keep the SDK
     // clock steady between callbacks, but refill immediately on a low queue.
     const uint64_t tick_ns = (uint64_t)N * 1000000000ull / r->sample_rate;
     uint64_t dsp_next = 0, last_tick = 0;
-    unsigned bursts = 0, gaps = 0, ticks = 0;
+    unsigned bursts = 0, gaps = 0, ticks = 0, empty = 0;
 #endif
     uint64_t seen = 0;  // the game's updates when the last frame was signaled
     while (!r->quit) {
@@ -1355,6 +1360,7 @@ static void *renderer_tick(void *arg) {
             if (!timed) {
                 uint64_t stamp = drain_now_ns();
                 int queued = SDL_GetAudioStreamQueued(r->stream) / fb;
+                if (queued <= 0) ++empty;
                 if (queued < period || dsp_next + tick_ns < stamp) dsp_next = stamp;
                 if (dsp_next > stamp) {
                     struct timespec delay = {0, (long)(dsp_next - stamp)};
@@ -1369,7 +1375,8 @@ static void *renderer_tick(void *arg) {
                 dsp_next += tick_ns;
                 if (++ticks == 6000) {
                     LOG("[audren] DSP timing: %u short, %u long intervals in %u updates\n", bursts, gaps, ticks);
-                    ticks = bursts = gaps = 0;
+                    LOG("[audren] empty stream polls: %u/%u\n",empty,ticks);
+                    ticks = bursts = gaps = empty = 0;
                 }
             } else dsp_next = 0;
 #endif
